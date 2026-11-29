@@ -147,12 +147,13 @@ const fmtDay=d=>{const dt=new Date(d+'T12:00:00');const[y,m,dd]=d.split('-');ret
 const numIn=n=>n?String(n).replace('.',','):'';
 
 const DEF_CATS=[['casa','Casa','#9db4c0','exp'],['super','Supermercado','#a3c4a8','exp'],['rest','Restaurantes','#e3b28a','exp'],['carro','Carro','#b9a7d6','exp'],['bebe','Bebé','#f2b8c6','exp'],['saude','Saúde','#8fc9c4','exp'],['subs','Subscrições','#d6cc8f','exp'],['lazer','Lazer','#e8a0a0','exp'],['roupa','Roupa','#a8b8e8','exp'],['outros','Outros','#bdbdb6','exp'],['salario','Salário','#7fc48a','inc'],['outros-r','Outros rendimentos','#a6d9a0','inc'],['transf','Transferências','#cfcfca','x']].map(([id,name,color,kind])=>({id,name,color,kind,budget:0}));
+const DEF_GROUP={super:'Alimentação',rest:'Alimentação',casa:'Casa',carro:'Transportes',bebe:'Família',saude:'Saúde',subs:'Lazer e subscrições',lazer:'Lazer e subscrições',roupa:'Compras',outros:'Outros'};
 const KW={super:['continente','pingo doce','lidl','aldi','intermarche','mercadona','minipreco','auchan','froiz','meu super','spar '],rest:['restaurante','gertal','bosch security','rest ','mcdonald','burger king','telepizza','pizza','cafe','pastelaria','uber eats','glovo','bolt food','churrasqueira','tasca','snack'],carro:['tesla','viaverde','supercharger','galp','repsol','prio ','cepsa',' bp ','mobi.e','mobie','via verde','portagem','ionity','miio','parque','emel','oficina','pneu'],casa:['edp','endesa','goldenergy','iberdrola','agua','indaqua','meo ','vodafone',' nos ','digi ','condominio','prestacao','renda','ikea','leroy','aki ','bricomarche'],bebe:['prenatal','chicco','zippy','fraldas','dodot','mothercare','okaidi','bebe','baby'],saude:['farmacia','unilabs','clinica','hospital',' cuf ','lusiadas','dentista','wells','optica'],subs:['netflix','spotify','disney','hbo','apple.com','icloud','google','prime video','amazon prime','youtube','chatgpt','openai','anthropic','claude.ai'],lazer:['cinema','fnac','worten','steam','playstation','booking','airbnb','ryanair','easyjet',' tap ','ginasio'],roupa:['zara','primark','h&m','pull&bear','bershka','decathlon','sport zone','mango','massimo dutti'],salario:['vencimento','salario','ordenado'],transf:['transferencia','trf ','trf.','poupanca']};
 
 const DEF_ACC=[['pessoal','Pessoal','corrente',true],['conjunta','Conjunta','corrente',true],['invest','Investimentos','invest',false],['monetario','Monetário','poupanca',false]].map(([id,name,type,budget])=>({id,name,type,budget,number:'',reserved:0,anchor:null,history:[],positions:[]}));
 const ACC_T={corrente:'Conta à ordem',poupanca:'Poupança',invest:'Investimentos'};
 const LOGO_KW={"continente": "continente.pt", "pingo doce": "pingodoce.pt", "lidl": "lidl.pt", "aldi": "aldi.pt", "intermarche": "intermarche.pt", "mercadona": "mercadona.pt", "minipreco": "minipreco.pt", "auchan": "auchan.pt", "spar ": "spar.pt", "mcdonald": "mcdonalds.pt", "burger king": "burgerking.pt", "telepizza": "telepizza.pt", "uber eats": "ubereats.com", "glovo": "glovoapp.com", "bolt": "bolt.eu", "uber": "uber.com", "galp": "galp.com", "repsol": "repsol.pt", "prio ": "prio.pt", "cepsa": "cepsa.pt", " bp ": "bp.com", "viaverde": "viaverde.pt", "via verde": "viaverde.pt", "tesla": "tesla.com", "supercharger": "tesla.com", "ionity": "ionity.eu", "miio": "miio.pt", "emel": "emel.pt", "meo ": "meo.pt", " nos ": "nos.pt", "vodafone": "vodafone.pt", "digi ": "digi.pt", "edp": "edp.pt", "endesa": "endesa.pt", "goldenergy": "goldenergy.pt", "iberdrola": "iberdrola.pt", "ikea": "ikea.com", "leroy": "leroymerlin.pt", "aki ": "aki.pt", "bricomarche": "bricomarche.pt", "worten": "worten.pt", "fnac": "fnac.pt", "zara": "zara.com", "primark": "primark.com", "h&m": "hm.com", "pull&bear": "pullandbear.com", "bershka": "bershka.com", "mango": "mango.com", "massimo dutti": "massimodutti.com", "decathlon": "decathlon.pt", "sport zone": "sportzone.pt", "wells": "wells.pt", "unilabs": "unilabs.pt", " cuf ": "cuf.pt", "lusiadas": "lusiadas.pt", "prenatal": "prenatal.pt", "chicco": "chicco.pt", "zippy": "zippykidstore.com", "mothercare": "mothercare.pt", "okaidi": "okaidi.pt", "dodot": "dodot.pt", "netflix": "netflix.com", "spotify": "spotify.com", "disney": "disneyplus.com", "hbo": "hbomax.com", "apple.com": "apple.com", "icloud": "apple.com", "youtube": "youtube.com", "google": "google.com", "amazon": "amazon.es", "prime video": "primevideo.com", "chatgpt": "openai.com", "openai": "openai.com", "anthropic": "anthropic.com", "claude.ai": "anthropic.com", "ryanair": "ryanair.com", "easyjet": "easyjet.com", " tap ": "flytap.com", "booking": "booking.com", "airbnb": "airbnb.com", "steam": "steampowered.com", "playstation": "playstation.com", "abanca": "abanca.pt", "mb way": "mbway.pt", "bosch": "bosch.com", "gertal": "gertal.pt", "vencimento": "activobank.pt", "trf ": "activobank.pt", "lev atm": "activobank.pt"};
-const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:''};
+const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:'',by:(()=>{try{return localStorage.getItem('fin2.by')||'tipo'}catch(e){return 'tipo'}})(),per:'mes',open:new Set()};
 let ready=false,syncState='ok';
 
 /* ---------- armazenamento: o teu Supabase (UE) + cópia local para funcionar offline ---------- */
@@ -254,10 +255,10 @@ async function logout(){
   session=null;ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};synced={};S.months={};showLogin('Sessão terminada.');
 }
 function fix(st){
-  const d={v:1,cats:DEF_CATS.map(c=>({...c})),goals:[],rules:{},logos:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
+  const d={v:1,cats:DEF_CATS.map(c=>({...c,group:DEF_GROUP[c.id]||c.name})),goals:[],rules:{},logos:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
   if(!st||typeof st!=='object')return d;
   return{v:1,
-    cats:Array.isArray(st.cats)&&st.cats.length?st.cats.map(c=>({id:String(c.id),name:String(c.name||'Categoria').slice(0,40),color:hex(c.color),kind:['exp','inc','x'].includes(c.kind)?c.kind:'exp',budget:Math.max(+c.budget||0,0)})):d.cats,
+    cats:Array.isArray(st.cats)&&st.cats.length?st.cats.map(c=>({id:String(c.id),name:String(c.name||'Categoria').slice(0,40),color:hex(c.color),kind:['exp','inc','x'].includes(c.kind)?c.kind:'exp',budget:Math.max(+c.budget||0,0),group:String(c.group||DEF_GROUP[c.id]||c.name||'Outros').slice(0,40)})):d.cats,
     goals:Array.isArray(st.goals)?st.goals.map(g=>({id:String(g.id||rid()),name:String(g.name||'Objetivo').slice(0,60),target:+g.target||0,saved:+g.saved||0,deadline:/^\d{4}-\d{2}$/.test(g.deadline||'')?g.deadline:''})):[],
     rules:st.rules&&typeof st.rules==='object'&&!Array.isArray(st.rules)?Object.fromEntries(Object.entries(st.rules).map(([k,v])=>[String(k),String(v)])):{},
     months:[],
@@ -498,6 +499,19 @@ function logoFor(n){const s=norm(n),k=ruleKey(n);if(k&&S.set.logos[k])return S.s
 const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${esc(c.name.slice(0,1))}${d?`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
 const txRow=t=>{const c=cat(t.c);return `<button class="tx" data-tx="${esc(t.id)}">${icon(c,t.n)}<span class="t"><b>${esc(t.n||c.name)}</b><span>${esc(c.name)} · ${fmtD(t.d)}${(t.acc||'pessoal')!=='pessoal'?' · '+esc(accOf(t).name):''}</span></span><span class="amt ${t.a>0?'pos':''}">${t.a>0?'+':''}${eur(t.a)}</span></button>`};
 
+function breakdown(m,y){
+  const yr=S.per==='ano',months=yr?Array.from({length:m},(_,i)=>y+'-'+pad(i+1)):[S.cur],k=months.length,by={};let tot=0;
+  for(const ym of months){const T=totals(ym);tot+=T.spent;for(const id in T.by)by[id]=(by[id]||0)+T.by[id]}
+  const exp=S.set.cats.filter(c=>c.kind==='exp');
+  const row=(attr,name,color,sp,bud,sub)=>{const o=bud>0&&sp>bud,w=bud>0?Math.min(sp/bud,1):(tot>0?sp/tot:0);return `<button class="row" ${attr}${sub?' style="padding-left:22px"':''}><span class="nm"><span class="dot" style="background:${color}"></span>${sub?'<span class="note" style="color:inherit">':'<b style="font-weight:600">'}${esc(name)}${sub?'</span>':'</b>'}</span><span class="amt ${o?'over':''}">${eur(sp)}${bud>0?` <span class="note">/ ${eur(bud)}</span>`:''}${tot>0&&!sub?` <span class="note">· ${Math.round(sp/tot*100)}%</span>`:''}</span><span class="meter"><i style="width:${(Math.max(w,0)*100).toFixed(1)}%;background:${o?'var(--bad)':color}"></i></span></button>`};
+  const crow=(c,sub)=>row(`data-fc="${esc(c.id)}"`,c.name,hex(c.color),by[c.id]||0,c.budget*k,sub);
+  if(!exp.some(c=>(by[c.id]||0)!==0||c.budget>0))return `<p class="empty">Sem despesas ${yr?'em '+y:'em '+MES[m-1]}. Toca em <b>+</b> para registar a primeira, ou importa o extrato em Ajustes.</p>`;
+  if(S.by==='cat')return exp.filter(c=>(by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(by[b.id]||0)-(by[a.id]||0)||b.budget-a.budget).map(c=>crow(c)).join('');
+  const groups={};for(const c of exp){(groups[c.group]=groups[c.group]||[]).push(c)}
+  return Object.entries(groups).map(([g,cs])=>({g,cs,sp:cs.reduce((s,c)=>s+(by[c.id]||0),0),bud:cs.reduce((s,c)=>s+c.budget,0)*k})).filter(x=>x.sp!==0||x.bud>0).sort((a,b)=>b.sp-a.sp||b.bud-a.bud)
+    .map(x=>{const open=S.open.has(x.g),cs=x.cs.filter(c=>(by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(by[b.id]||0)-(by[a.id]||0));
+      return row(`data-grp="${esc(x.g)}" aria-expanded="${open}"`,(cs.length>1?(open?'▾ ':'▸ '):'')+x.g,hex(x.cs[0].color),x.sp,x.bud)+(open&&cs.length>1?cs.map(c=>crow(c,true)).join(''):'')}).join('');
+}
 function vHome(){
   const T=totals(S.cur),exp=S.set.cats.filter(c=>c.kind==='exp');
   const bud=exp.reduce((s,c)=>s+c.budget,0),isNow=S.cur===TODAY().slice(0,7);
@@ -517,8 +531,9 @@ function vHome(){
     <div class="barw"><div class="sbar">${segs.map(c=>`<i style="width:${(T.by[c.id]/scale*100).toFixed(2)}%;background:${hex(c.color)}" title="${esc(c.name)}"></i>`).join('')}</div>${bud>0?`<span class="mark" style="left:calc(${(bud/scale*100).toFixed(2)}% - 1.5px)" title="Orçamento"></span>`:''}</div>
     <div class="sub">${line}</div></section>
   <div class="kpis"><div class="kpi"><span>Receitas</span><b class="pos">${eur(T.inc)}</b></div><div class="kpi"><span>Saldo do mês</span><b class="${bal<0?'over':''}">${eur(bal)}</b></div><div class="kpi"><span>vs. mês anterior</span><b>${delta==null?'—':(delta>0?'+':'')+Math.round(delta)+'%'}</b></div></div>
-  <h2>Por categoria</h2>
-  ${rows.length?rows.map(c=>{const sp=T.by[c.id]||0,o=c.budget>0&&sp>c.budget,w=c.budget>0?Math.min(sp/c.budget,1):(T.spent>0?sp/T.spent:0);return `<button class="row" data-fc="${esc(c.id)}"><span class="nm"><span class="dot" style="background:${hex(c.color)}"></span>${esc(c.name)}</span><span class="amt ${o?'over':''}">${eur(sp)}${c.budget>0?` <span class="note">/ ${eur(c.budget)}</span>`:''}</span><span class="meter"><i style="width:${(Math.max(w,0)*100).toFixed(1)}%;background:${o?'var(--bad)':hex(c.color)}"></i></span></button>`}).join(''):`<p class="empty">Sem despesas em ${MES[m-1]}. Toca em <b>+</b> para registar a primeira, ou importa o extrato em Ajustes.</p>`}
+  <h2>Despesas</h2>
+  <div class="grid2" style="gap:8px;margin-bottom:6px"><div class="seg"><button type="button" data-vby="tipo" aria-pressed="${S.by!=='cat'}">Tipo</button><button type="button" data-vby="cat" aria-pressed="${S.by==='cat'}">Categoria</button></div><div class="seg"><button type="button" data-vper="mes" aria-pressed="${S.per!=='ano'}">${cap(MC[m-1])}</button><button type="button" data-vper="ano" aria-pressed="${S.per==='ano'}">${y}</button></div></div>
+  ${breakdown(m,y)}
   <h2>Últimos seis meses</h2>
   <div class="trend">${m6.map((k,i)=>`<div class="${k===S.cur?'on':''}"><small>${vals[i]?Math.round(vals[i])+' €':''}</small><span class="col"><i style="height:${Math.max(vals[i]/mx*100,1.5).toFixed(1)}%"></i></span><span>${MC[+k.slice(5)-1]}</span></div>`).join('')}</div>
   ${recent.length?`<h2>Últimos movimentos</h2>${recent.map(txRow).join('')}<div class="actions"><a class="btn g" href="#movimentos">Ver todos</a></div>`:''}`;
@@ -649,7 +664,7 @@ function vSet(){
   const crow=(c,right)=>`<div class="row"><button class="lk nm" data-ce="${esc(c.id)}"><span class="dot" style="background:${hex(c.color)}"></span>${esc(c.name)}</button>${right}</div>`;
   return `<div class="card"><b>Guardado no teu Supabase (Frankfurt)</b><p class="note" style="margin:4px 0 0">Sessão: ${esc(session&&session.user&&session.user.email||'')} · <span id="sync">${esc(syncText())}</span></p><div class="actions"><button class="btn g" id="logout">Terminar sessão</button></div></div>
   <h2>Orçamento mensal</h2><p class="note">Limite por categoria; deixa vazio para não ter limite. Total: <b id="btot">${eur(bud)}</b></p>
-  ${exp.map(c=>crow(c,`<input class="bin" inputmode="decimal" data-b="${esc(c.id)}" value="${numIn(c.budget)}" placeholder="0" aria-label="Limite de ${esc(c.name)}">`)).join('')}
+  ${[...new Set(exp.map(c=>c.group))].map(g=>`<div class="day">${esc(g)}</div>`+exp.filter(c=>c.group===g).map(c=>crow(c,`<input class="bin" inputmode="decimal" data-b="${esc(c.id)}" value="${numIn(c.budget)}" placeholder="0" aria-label="Limite de ${esc(c.name)}">`)).join('')).join('')}
   <h2>Rendimentos e outras</h2>${oth.map(c=>crow(c,`<span class="note">${c.kind==='inc'?'Receita':'Fora dos totais'}</span>`)).join('')}
   <div class="actions"><button class="btn g" id="ncat">Nova categoria</button></div>
   <h2>Importar extrato do ActivoBank</h2><p class="note">No site do ActivoBank, descarrega o extrato (PDF) ou exporta os movimentos (CSV ou Excel) e escolhe o ficheiro aqui. Os movimentos que já existem são ignorados.</p>
@@ -736,11 +751,12 @@ function catForm(c0){
   const ed=!!c0,c=ed?{...c0}:{id:'c'+rid(),name:'',color:'#9db4c0',kind:'exp',budget:0};
   openSheet(`<div class="ss"><h2>${ed?'Editar categoria':'Nova categoria'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
   <label class="f" for="cn">Nome</label><input id="cn" value="${esc(c.name)}" autofocus>
-  <label class="f" for="ck">Tipo</label><select id="ck"><option value="exp">Despesa</option><option value="inc">Receita</option><option value="x">Fora dos totais (ex.: transferências entre contas)</option></select>
+  <label class="f" for="cg">Tipo de despesa (agrupa nas análises)</label><input id="cg" list="cgl" value="${esc(c.group||c.name)}" placeholder="Ex.: Alimentação"><datalist id="cgl">${[...new Set(S.set.cats.map(k=>k.group).filter(Boolean))].map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
+  <label class="f" for="ck">É</label><select id="ck"><option value="exp">Despesa</option><option value="inc">Receita</option><option value="x">Fora dos totais (ex.: transferências entre contas)</option></select>
   <label class="f" for="cc">Cor</label><input id="cc" type="color" value="${hex(c.color)}" style="padding:4px">
   <div class="actions">${ed?'<button class="btn d" id="cdel">Apagar</button>':''}<button class="btn y" id="cok">Guardar</button></div>`,el=>{
     el.querySelector('#ck').value=c.kind;
-    el.querySelector('#cok').onclick=()=>{const n=el.querySelector('#cn').value.trim();if(!n)return;const nc={...c,name:n.slice(0,40),kind:el.querySelector('#ck').value,color:hex(el.querySelector('#cc').value)};const i=S.set.cats.findIndex(k=>k.id===c.id);if(i>=0)S.set.cats[i]=nc;else S.set.cats.push(nc);save('settings');closeSheet();render()};
+    el.querySelector('#cok').onclick=()=>{const n=el.querySelector('#cn').value.trim();if(!n)return;const nc={...c,name:n.slice(0,40),kind:el.querySelector('#ck').value,color:hex(el.querySelector('#cc').value),group:(el.querySelector('#cg').value.trim()||n).slice(0,40)};const i=S.set.cats.findIndex(k=>k.id===c.id);if(i>=0)S.set.cats[i]=nc;else S.set.cats.push(nc);save('settings');closeSheet();render()};
     const del=el.querySelector('#cdel');
     if(del)del.onclick=()=>{
       if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Confirmar: apagar';return}
@@ -791,7 +807,10 @@ $('#nm').onclick=()=>{S.cur=shiftYm(S.cur,1);render()};
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(d.vby){S.by=d.vby;try{localStorage.setItem('fin2.by',d.vby)}catch(err){}render();return}
+  if(d.vper){S.per=d.vper;render();return}
+  if(d.grp!==undefined){const g=S.set.cats.filter(c=>c.kind==='exp'&&c.group===d.grp);if(g.length===1){S.fc=g[0].id;S.q='';location.hash='movimentos';return}S.open.has(d.grp)?S.open.delete(d.grp):S.open.add(d.grp);render();return}
   if(d.pn){const a=S.set.accounts.find(x=>x.id===d.pn);if(a)posForm(a)}
   else if(d.pq){const a=S.set.accounts.find(x=>x.id===d.pq);if(a)quoteForm(a)}
   else if(d.pe){const[ai,pi]=d.pe.split('|');const a=S.set.accounts.find(x=>x.id===ai);const x=a&&a.positions.find(k=>k.id===pi);if(x)posForm(a,x)}
