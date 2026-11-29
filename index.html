@@ -436,7 +436,7 @@ async function importFile(file){
   importSheet(rows,detect(rows));
 }
 function importSheet(rows,det,fixed){
-  const{h,map}=det;let inv=false,res=[];
+  const{h,map}=det;let inv=false,res=[],links=[];
   let ia=(fixed&&fixed.num&&(S.set.accounts.find(a=>a.number===fixed.num)||{}).id)||'pessoal';
   const ncol=Math.max(1,...rows.slice(0,60).map(r=>r.length));
   const hdr=i=>{const v=h>=0?String(rows[h][i]??'').trim():'';return v||'Coluna '+(i+1)};
@@ -452,9 +452,12 @@ function importSheet(rows,det,fixed){
       if(map.d<0||(map.a<0&&map.deb<0&&map.cre<0)){pv.innerHTML='<p class="note">Escolhe a coluna da data e a do montante (ou débito/crédito).</p>';ok.disabled=true;return}
       const parsed=build(rows,h,map,inv),seen=countExisting(ia),loc={};
       res=parsed.filter(p=>{const k=key(p);loc[k]=(loc[k]||0)+1;return loc[k]>(seen[k]||0)});
-      const canBal=fixed&&fixed.sections.length;ok.disabled=!res.length&&!canBal;ok.textContent=res.length?'Importar '+res.length:(canBal?'Atualizar saldo':'Importar');
-      const dup=parsed.length-res.length;
-      pv.innerHTML=`<p><b>${parsed.length}</b> movimentos no ficheiro · <b>${res.length}</b> novos${dup?' · '+dup+' já existiam':''}</p>`+
+      // ligar a movimentos registados à mão: mesma conta, mesmo valor, até 4 dias de diferença
+      const dd=(a,b)=>Math.abs(Date.parse(a)-Date.parse(b))/864e5,used=new Set(),man=Object.values(S.months).flat().filter(t=>t.src==='manual'&&(t.acc||'pessoal')===ia);links=[];
+      res=res.filter(p=>{let best=null;for(const t of man){if(used.has(t.id)||Math.abs(t.a-p.a)>0.005)continue;const g=dd(t.d,p.d);if(g<=4&&(!best||g<best.g))best={t,g}}if(best){used.add(best.t.id);links.push({p,t:best.t});return false}return true});
+      const canBal=fixed&&fixed.sections.length,nn=res.length+links.length;ok.disabled=!nn&&!canBal;ok.textContent=nn?'Importar '+nn:(canBal?'Atualizar saldo':'Importar');
+      const dup=parsed.length-res.length-links.length;
+      pv.innerHTML=`<p><b>${parsed.length}</b> movimentos no ficheiro · <b>${res.length}</b> novos${links.length?' · <b>'+links.length+'</b> já registados à mão (vão ser ligados, sem duplicar)':''}${dup?' · '+dup+' já existiam':''}</p>`+(links.length?`<details class="card"><summary>Ligações a registos manuais (${links.length})</summary>${links.map(({p,t})=>`<p class="note" style="margin:6px 0">${esc(t.n||cat(t.c).name)} · ${fmtD(t.d)} → <b>${esc(p.n)}</b> · ${fmtD(p.d)} · ${eur(p.a)}</p>`).join('')}</details>`:'')+
         res.slice(0,6).map(p=>{const c=cat(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r'));return `<div class="tx" style="cursor:default">${icon(c,p.n)}<span class="t"><b>${esc(p.n||'Sem descrição')}</b><span>${esc(c.name)} · ${fmtD(p.d)}</span></span><span class="amt ${p.a>0?'pos':''}">${eur(p.a)}</span></div>`}).join('')+
         (res.length>6?`<p class="note">e mais ${res.length-6}…</p>`:'');
     };
@@ -464,10 +467,12 @@ function importSheet(rows,det,fixed){
       const touched=new Set();let newest='';
       const A=acc(ia);
       for(const p of res){const t={id:rid(),d:p.d,a:p.a,c:A.budget?(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r')):'transf',n:p.n.slice(0,140),src:'csv',acc:A.id};const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);if(t.d>newest)newest=t.d}
+      for(const{p,t}of links){const old=removeTx(t.id);if(!old)continue;const nt={...old,d:p.d,n:p.n.slice(0,140),src:'csv'};const ym=nt.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(nt);touched.add(ym);touched.add(old.d.slice(0,7));
+        if(A.budget&&nt.c){const k=ruleKey(p.n),g=autoCat(p.n,Math.sign(p.a));if(k.length>2&&g!==nt.c)S.set.rules[k]=nt.c}}
       for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
-      S.set.months.sort();if(newest)S.cur=newest.slice(0,7);
+      S.set.months.sort();if(newest)S.cur=newest.slice(0,7);if(links.length)save('settings');
       if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<=sec.end)A.anchor={d:sec.end,v:sec.v};save('settings')}
-      closeSheet();toast(res.length?res.length+' movimentos importados em '+A.name:'Saldo de '+A.name+' atualizado');
+      closeSheet();toast(res.length||links.length?`${res.length} novos${links.length?' e '+links.length+' ligados':''} em ${A.name}`:'Saldo de '+A.name+' atualizado');
       if(location.hash!=='#inicio')location.hash='inicio';else render();
     };
   });
