@@ -61,7 +61,8 @@ button.row{cursor:pointer}
 .trend i{display:block;width:100%;background:var(--con);border-radius:6px 6px 2px 2px}
 .trend .on i{background:var(--acc)}.trend .on{color:var(--ink);font-weight:600}
 .tx{display:flex;gap:12px;align-items:center;padding:11px 0;border:0;border-bottom:1px solid var(--line);cursor:pointer;width:100%;background:none;text-align:left}
-.ic{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;font-weight:600;font-size:15px;color:#111}
+.ic{position:relative;width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;font-weight:600;font-size:15px;color:#111;overflow:hidden}
+.ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;padding:5px;border-radius:12px}
 .tx .t{flex:1;min-width:0}
 .tx .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .t span{font-size:13px;color:var(--mute)}
@@ -150,6 +151,7 @@ const KW={super:['continente','pingo doce','lidl','aldi','intermarche','mercadon
 
 const DEF_ACC=[['pessoal','Pessoal','corrente',true],['conjunta','Conjunta','corrente',true],['invest','Investimentos','invest',false],['monetario','Monetário','poupanca',false]].map(([id,name,type,budget])=>({id,name,type,budget,number:'',reserved:0,anchor:null,history:[],positions:[]}));
 const ACC_T={corrente:'Conta à ordem',poupanca:'Poupança',invest:'Investimentos'};
+const LOGO_KW={"continente": "continente.pt", "pingo doce": "pingodoce.pt", "lidl": "lidl.pt", "aldi": "aldi.pt", "intermarche": "intermarche.pt", "mercadona": "mercadona.pt", "minipreco": "minipreco.pt", "auchan": "auchan.pt", "spar ": "spar.pt", "mcdonald": "mcdonalds.pt", "burger king": "burgerking.pt", "telepizza": "telepizza.pt", "uber eats": "ubereats.com", "glovo": "glovoapp.com", "bolt": "bolt.eu", "uber": "uber.com", "galp": "galp.com", "repsol": "repsol.pt", "prio ": "prio.pt", "cepsa": "cepsa.pt", " bp ": "bp.com", "viaverde": "viaverde.pt", "via verde": "viaverde.pt", "tesla": "tesla.com", "supercharger": "tesla.com", "ionity": "ionity.eu", "miio": "miio.pt", "emel": "emel.pt", "meo ": "meo.pt", " nos ": "nos.pt", "vodafone": "vodafone.pt", "digi ": "digi.pt", "edp": "edp.pt", "endesa": "endesa.pt", "goldenergy": "goldenergy.pt", "iberdrola": "iberdrola.pt", "ikea": "ikea.com", "leroy": "leroymerlin.pt", "aki ": "aki.pt", "bricomarche": "bricomarche.pt", "worten": "worten.pt", "fnac": "fnac.pt", "zara": "zara.com", "primark": "primark.com", "h&m": "hm.com", "pull&bear": "pullandbear.com", "bershka": "bershka.com", "mango": "mango.com", "massimo dutti": "massimodutti.com", "decathlon": "decathlon.pt", "sport zone": "sportzone.pt", "wells": "wells.pt", "unilabs": "unilabs.pt", " cuf ": "cuf.pt", "lusiadas": "lusiadas.pt", "prenatal": "prenatal.pt", "chicco": "chicco.pt", "zippy": "zippykidstore.com", "mothercare": "mothercare.pt", "okaidi": "okaidi.pt", "dodot": "dodot.pt", "netflix": "netflix.com", "spotify": "spotify.com", "disney": "disneyplus.com", "hbo": "hbomax.com", "apple.com": "apple.com", "icloud": "apple.com", "youtube": "youtube.com", "google": "google.com", "amazon": "amazon.es", "prime video": "primevideo.com", "chatgpt": "openai.com", "openai": "openai.com", "anthropic": "anthropic.com", "claude.ai": "anthropic.com", "ryanair": "ryanair.com", "easyjet": "easyjet.com", " tap ": "flytap.com", "booking": "booking.com", "airbnb": "airbnb.com", "steam": "steampowered.com", "playstation": "playstation.com", "abanca": "abanca.pt", "mb way": "mbway.pt", "bosch": "bosch.com", "gertal": "gertal.pt", "vencimento": "activobank.pt", "trf ": "activobank.pt", "lev atm": "activobank.pt"};
 const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:''};
 let ready=false,syncState='ok';
 
@@ -252,13 +254,14 @@ async function logout(){
   session=null;ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};synced={};S.months={};showLogin('Sessão terminada.');
 }
 function fix(st){
-  const d={v:1,cats:DEF_CATS.map(c=>({...c})),goals:[],rules:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
+  const d={v:1,cats:DEF_CATS.map(c=>({...c})),goals:[],rules:{},logos:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
   if(!st||typeof st!=='object')return d;
   return{v:1,
     cats:Array.isArray(st.cats)&&st.cats.length?st.cats.map(c=>({id:String(c.id),name:String(c.name||'Categoria').slice(0,40),color:hex(c.color),kind:['exp','inc','x'].includes(c.kind)?c.kind:'exp',budget:Math.max(+c.budget||0,0)})):d.cats,
     goals:Array.isArray(st.goals)?st.goals.map(g=>({id:String(g.id||rid()),name:String(g.name||'Objetivo').slice(0,60),target:+g.target||0,saved:+g.saved||0,deadline:/^\d{4}-\d{2}$/.test(g.deadline||'')?g.deadline:''})):[],
     rules:st.rules&&typeof st.rules==='object'&&!Array.isArray(st.rules)?Object.fromEntries(Object.entries(st.rules).map(([k,v])=>[String(k),String(v)])):{},
     months:[],
+    logos:st.logos&&typeof st.logos==='object'&&!Array.isArray(st.logos)?Object.fromEntries(Object.entries(st.logos).filter(([k,v])=>typeof v==='string'&&/^[a-z0-9.-]+\.[a-z]{2,}$/.test(v)).map(([k,v])=>[String(k),v])):{},
     accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):''})):[]})):d.accounts};
 }
 function cleanTx(t){if(!t)return null;const d=parseDate(t.d),a=+t.a;if(!d||!isFinite(a))return null;return{id:String(t.id||rid()),d,a,c:String(t.c||''),n:String(t.n||'').slice(0,140),src:['csv','bank'].includes(t.src)?t.src:'manual',acc:String(t.acc||'pessoal')}}
@@ -452,7 +455,7 @@ function importSheet(rows,det,fixed){
       const canBal=fixed&&fixed.sections.length;ok.disabled=!res.length&&!canBal;ok.textContent=res.length?'Importar '+res.length:(canBal?'Atualizar saldo':'Importar');
       const dup=parsed.length-res.length;
       pv.innerHTML=`<p><b>${parsed.length}</b> movimentos no ficheiro · <b>${res.length}</b> novos${dup?' · '+dup+' já existiam':''}</p>`+
-        res.slice(0,6).map(p=>{const c=cat(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r'));return `<div class="tx" style="cursor:default"><span class="ic" style="background:${hex(c.color)}">${esc(c.name.slice(0,1))}</span><span class="t"><b>${esc(p.n||'Sem descrição')}</b><span>${esc(c.name)} · ${fmtD(p.d)}</span></span><span class="amt ${p.a>0?'pos':''}">${eur(p.a)}</span></div>`}).join('')+
+        res.slice(0,6).map(p=>{const c=cat(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r'));return `<div class="tx" style="cursor:default">${icon(c,p.n)}<span class="t"><b>${esc(p.n||'Sem descrição')}</b><span>${esc(c.name)} · ${fmtD(p.d)}</span></span><span class="amt ${p.a>0?'pos':''}">${eur(p.a)}</span></div>`}).join('')+
         (res.length>6?`<p class="note">e mais ${res.length-6}…</p>`:'');
     };
     el.addEventListener('change',e=>{if(e.target.id==='m-acc'){ia=e.target.value;calc();return}const k=e.target.dataset&&e.target.dataset.k;if(k){map[k]=+e.target.value;calc()}else if(e.target.id==='inv'){inv=e.target.checked;calc()}});
@@ -486,7 +489,9 @@ function openSheet(html,mount){
   if(mount)mount(bg.firstElementChild);
   const f=bg.querySelector('[autofocus]');if(f)setTimeout(()=>f.focus(),60);
 }
-const txRow=t=>{const c=cat(t.c);return `<button class="tx" data-tx="${esc(t.id)}"><span class="ic" style="background:${hex(c.color)}">${esc(c.name.slice(0,1))}</span><span class="t"><b>${esc(t.n||c.name)}</b><span>${esc(c.name)} · ${fmtD(t.d)}${(t.acc||'pessoal')!=='pessoal'?' · '+esc(accOf(t).name):''}</span></span><span class="amt ${t.a>0?'pos':''}">${t.a>0?'+':''}${eur(t.a)}</span></button>`};
+function logoFor(n){const s=norm(n),k=ruleKey(n);if(k&&S.set.logos[k])return S.set.logos[k];for(const key in S.set.logos)if(key.length>2&&s.includes(key))return S.set.logos[key];for(const w in LOGO_KW)if(s.includes(w))return LOGO_KW[w];return ''}
+const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${esc(c.name.slice(0,1))}${d?`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
+const txRow=t=>{const c=cat(t.c);return `<button class="tx" data-tx="${esc(t.id)}">${icon(c,t.n)}<span class="t"><b>${esc(t.n||c.name)}</b><span>${esc(c.name)} · ${fmtD(t.d)}${(t.acc||'pessoal')!=='pessoal'?' · '+esc(accOf(t).name):''}</span></span><span class="amt ${t.a>0?'pos':''}">${t.a>0?'+':''}${eur(t.a)}</span></button>`};
 
 function vHome(){
   const T=totals(S.cur),exp=S.set.cats.filter(c=>c.kind==='exp');
@@ -659,6 +664,7 @@ function txForm(t0,acc0){
   <label class="f" for="fn">Descrição</label><input id="fn" value="${esc(t.n)}" placeholder="Ex.: Continente, Supercharger" autocomplete="off">
   <div id="fcw"><label class="f">Categoria</label><div class="chips" id="fcs"></div></div>
   <label class="f" for="fd">Data</label><input id="fd" type="date" value="${esc(t.d)}">
+  <label class="f" for="fw">Site do comerciante, para o logótipo (opcional)</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
   <p class="note over" id="ferr" role="alert"></p>
   <div class="actions">${ed?'<button class="btn d" id="fdel">Apagar</button>':''}<button class="btn y" id="fok">Guardar</button></div>`,el=>{
     const fn=el.querySelector('#fn');
@@ -681,6 +687,8 @@ function txForm(t0,acc0){
       if(!d){el.querySelector('#ferr').textContent='Escolhe uma data.';return}
       const nt={...t,a:Math.round(Math.abs(v)*100)/100*sign,c:c||'',n:fn.value.trim().slice(0,140),d,acc:ac};S.lastAcc=ac;
       if(ed){const old=removeTx(t.id);if(old&&old.src==='csv'&&old.c!==nt.c&&nt.c){const k=ruleKey(old.n);if(k.length>2){S.set.rules[k]=nt.c;save('settings')}}}
+      const w=el.querySelector('#fw').value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/.*$/,''),rk=ruleKey(nt.n);
+      if(rk.length>2&&w!==logoFor(nt.n)){if(/^[a-z0-9.-]+\.[a-z]{2,}$/.test(w)){S.set.logos[rk]=w;save('settings')}else if(!w&&S.set.logos[rk]){delete S.set.logos[rk];save('settings')}}
       putTx(nt);closeSheet();render();toast(ed?'Movimento atualizado':'Registado: '+eur(nt.a));
     };
     const del=el.querySelector('#fdel');
