@@ -10,6 +10,7 @@ create table if not exists public.transactions (
   category    text not null default '',
   description text not null default '',
   source      text not null default 'manual' check (source in ('manual','csv','bank')),
+  account     text not null default 'pessoal',          -- id da conta (pessoal, conjunta, ...)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -55,3 +56,6 @@ create policy "set_update" on public.user_settings for update to authenticated u
 revoke all on public.transactions, public.user_settings from anon;
 grant select, insert, update, delete on public.transactions  to authenticated;
 grant select, insert, update        on public.user_settings to authenticated;
+
+-- Para projetos criados antes das contas múltiplas
+alter table public.transactions add column if not exists account text not null default 'pessoal';
