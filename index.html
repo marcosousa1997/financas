@@ -145,7 +145,7 @@ const fmtDay=d=>{const dt=new Date(d+'T12:00:00');const[y,m,dd]=d.split('-');ret
 const numIn=n=>n?String(n).replace('.',','):'';
 
 const DEF_CATS=[['casa','Casa','#9db4c0','exp'],['super','Supermercado','#a3c4a8','exp'],['rest','Restaurantes','#e3b28a','exp'],['carro','Carro','#b9a7d6','exp'],['bebe','Bebé','#f2b8c6','exp'],['saude','Saúde','#8fc9c4','exp'],['subs','Subscrições','#d6cc8f','exp'],['lazer','Lazer','#e8a0a0','exp'],['roupa','Roupa','#a8b8e8','exp'],['outros','Outros','#bdbdb6','exp'],['salario','Salário','#7fc48a','inc'],['outros-r','Outros rendimentos','#a6d9a0','inc'],['transf','Transferências','#cfcfca','x']].map(([id,name,color,kind])=>({id,name,color,kind,budget:0}));
-const KW={super:['continente','pingo doce','lidl','aldi','intermarche','mercadona','minipreco','auchan','froiz','meu super','spar '],rest:['restaurante','mcdonald','burger king','telepizza','pizza','cafe','pastelaria','uber eats','glovo','bolt food','churrasqueira','tasca','snack'],carro:['tesla','supercharger','galp','repsol','prio ','cepsa',' bp ','mobi.e','mobie','via verde','portagem','ionity','miio','parque','emel','oficina','pneu'],casa:['edp','endesa','goldenergy','iberdrola','agua','indaqua','meo ','vodafone',' nos ','digi ','condominio','prestacao','renda','ikea','leroy','aki ','bricomarche'],bebe:['prenatal','chicco','zippy','fraldas','dodot','mothercare','okaidi','bebe','baby'],saude:['farmacia','clinica','hospital',' cuf ','lusiadas','dentista','wells','optica'],subs:['netflix','spotify','disney','hbo','apple.com','icloud','google','prime video','amazon prime','youtube','chatgpt','openai','anthropic','claude.ai'],lazer:['cinema','fnac','worten','steam','playstation','booking','airbnb','ryanair','easyjet',' tap ','ginasio'],roupa:['zara','primark','h&m','pull&bear','bershka','decathlon','sport zone','mango','massimo dutti'],salario:['vencimento','salario','ordenado'],transf:['transferencia','trf ','trf.','poupanca']};
+const KW={super:['continente','pingo doce','lidl','aldi','intermarche','mercadona','minipreco','auchan','froiz','meu super','spar '],rest:['restaurante','gertal','bosch security','rest ','mcdonald','burger king','telepizza','pizza','cafe','pastelaria','uber eats','glovo','bolt food','churrasqueira','tasca','snack'],carro:['tesla','viaverde','supercharger','galp','repsol','prio ','cepsa',' bp ','mobi.e','mobie','via verde','portagem','ionity','miio','parque','emel','oficina','pneu'],casa:['edp','endesa','goldenergy','iberdrola','agua','indaqua','meo ','vodafone',' nos ','digi ','condominio','prestacao','renda','ikea','leroy','aki ','bricomarche'],bebe:['prenatal','chicco','zippy','fraldas','dodot','mothercare','okaidi','bebe','baby'],saude:['farmacia','unilabs','clinica','hospital',' cuf ','lusiadas','dentista','wells','optica'],subs:['netflix','spotify','disney','hbo','apple.com','icloud','google','prime video','amazon prime','youtube','chatgpt','openai','anthropic','claude.ai'],lazer:['cinema','fnac','worten','steam','playstation','booking','airbnb','ryanair','easyjet',' tap ','ginasio'],roupa:['zara','primark','h&m','pull&bear','bershka','decathlon','sport zone','mango','massimo dutti'],salario:['vencimento','salario','ordenado'],transf:['transferencia','trf ','trf.','poupanca']};
 
 const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:''};
 let ready=false,syncState='ok';
@@ -291,6 +291,7 @@ const ruleKey=n=>norm(n).replace(/\d+/g,' ').replace(/\s+/g,' ').trim().slice(0,
 function autoCat(n,sign){
   const s=norm(n);
   for(const k in S.set.rules){if(k.length>2&&s.includes(k)){const id=S.set.rules[k];if(S.set.cats.some(c=>c.id===id))return id}}
+  if(sign<0)for(const[w,id]of[['lev atm','outros'],['mb way','outros']])if(s.includes(w)&&S.set.cats.some(c=>c.id===id))return id;
   for(const id in KW){const c=S.set.cats.find(x=>x.id===id);if(!c)continue;if(sign>0&&c.kind==='exp')continue;if(sign<0&&c.kind==='inc')continue;if(KW[id].some(w=>s.includes(w)))return id}
   return null;
 }
@@ -358,9 +359,62 @@ const key=p=>p.d+'|'+(+p.a).toFixed(2)+'|'+norm(p.n).trim();
 function countExisting(){const c={};for(const ym in S.months)for(const t of S.months[ym]){const k=key(t);c[k]=(c[k]||0)+1}return c}
 let xlsxP=null;
 const loadXLSX=()=>xlsxP||(xlsxP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=()=>{xlsxP=null;rej(new Error('xlsx'))};document.head.append(s)}));
+let pdfP=null;
+const loadPDFJS=()=>pdfP||(pdfP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='lib/pdf.min.js';s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';res()};s.onerror=()=>{pdfP=null;rej(new Error('pdf'))};document.head.append(s)}));
+/* extratos ActivoBank em PDF: o sinal de cada movimento vem da variação do saldo */
+// Partilhado com a app: transforma o texto de um extrato ActivoBank em movimentos.
+function pdfLines(pages){ // pages: [[{str,x,y}]]
+  const out=[];
+  for(const items of pages){
+    const its=items.filter(i=>i.str.trim()).sort((a,b)=>b.y-a.y);const rows=[];
+    for(const it of its){const r=rows[rows.length-1];if(r&&Math.abs(r.y-it.y)<=3)r.items.push(it);else rows.push({y:it.y,items:[it]})}
+    for(const r of rows)out.push(r.items.sort((a,b)=>a.x-b.x).map(i=>i.str.trim()).join(' ').replace(/\s+/g,' '));
+  }
+  return out;
+}
+function parseActivo(lines){
+  const tail=(tk,end)=>{ // valores possíveis que terminam em tk[end]: [{v,start}]
+    const res=[];if(end<0||!/^-?\d{1,3}\.\d{2}$/.test(tk[end]))return res;
+    let s=tk[end];res.push({v:parseFloat(s),start:end});
+    if(/^-?\d{3}\.\d{2}$/.test(tk[end]))for(let i=end-1;i>=0&&i>=end-3;i--){
+      if(!/^-?\d{1,3}$/.test(tk[i]))break;s=tk[i]+s;res.push({v:parseFloat(s),start:i});
+      if(tk[i].replace('-','').length<3||tk[i][0]==='-')break}
+    return res;
+  };
+  let y0=null,m0=null,y1=null,prev=null;const out=[];
+  for(const line of lines){
+    const per=line.match(/EXTRATO DE (\d{4})\/(\d{2})\/\d{2} A (\d{4})\/\d{2}\/\d{2}/);
+    if(per){y0=+per[1];m0=+per[2];y1=+per[3];prev=null;continue}
+    if(/^SALDO INICIAL /.test(line)){const tk=line.split(' ');const c=tail(tk,tk.length-1);prev=c.length?c[c.length-1].v:null;continue}
+    if(/^SALDO FINAL/.test(line)){prev=null;continue}
+    if(prev===null||y0===null)continue;
+    const m=line.match(/^(\d{2})\.(\d{2}) \d{2}\.\d{2} (.*)$/);if(!m)continue;
+    const tk=m[3].split(' ');let hit=null;
+    for(const s of tail(tk,tk.length-1)){
+      const delta=Math.round((s.v-prev)*100)/100;
+      for(const a of tail(tk,s.start-1))if(Math.abs(Math.abs(delta)-a.v)<0.005){hit={s,a,delta};break}
+      if(hit)break;
+    }
+    if(!hit)continue;
+    prev=hit.s.v;
+    const mo=+m[1],d=+m[2],yr=mo>=m0?y0:y1;
+    const n=tk.slice(0,hit.a.start).join(' ').replace(/^COMPRA \d{4} /,'').replace(/^PAG BXVAL- \d{4} /,'').replace(/ CONTACTLESS$/,'').trim();
+    out.push({d:yr+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'),a:hit.delta,n});
+  }
+  return out;
+}
 async function importFile(file){
   let rows;
   try{
+    if(/\.pdf$/i.test(file.name)||file.type==='application/pdf'){
+      await loadPDFJS();
+      const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,pages=[];
+      for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i),tc=await pg.getTextContent();pages.push(tc.items.map(t=>({str:t.str||'',x:t.transform[4],y:t.transform[5]})))}
+      const recs=parseActivo(pdfLines(pages));
+      if(!recs.length){toast('Não reconheci movimentos neste PDF. Experimenta exportar em CSV ou Excel.');return}
+      const rows=[['Data','Descrição','Montante'],...recs.map(r=>[r.d,r.n,r.a])];
+      importSheet(rows,detect(rows),true);return;
+    }
     if(/\.xlsx?$/i.test(file.name)){await loadXLSX();const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''})}
     else{const buf=await file.arrayBuffer();let text=new TextDecoder('utf-8').decode(buf);if(text.includes(String.fromCharCode(65533)))text=new TextDecoder('windows-1252').decode(buf);rows=parseCSV(text.replace(/^﻿/,''))}
   }catch(e){toast('Não consegui ler este ficheiro.');return}
@@ -368,15 +422,15 @@ async function importFile(file){
   if(!rows.length){toast('O ficheiro está vazio.');return}
   importSheet(rows,detect(rows));
 }
-function importSheet(rows,det){
+function importSheet(rows,det,fixed){
   const{h,map}=det;let inv=false,res=[];
   const ncol=Math.max(1,...rows.slice(0,60).map(r=>r.length));
   const hdr=i=>{const v=h>=0?String(rows[h][i]??'').trim():'';return v||'Coluna '+(i+1)};
   const sel=(k,l)=>`<div><label class="f" for="m-${k}">${l}</label><select id="m-${k}" data-k="${k}"><option value="-1">—</option>${Array.from({length:ncol},(_,i)=>`<option value="${i}"${map[k]===i?' selected':''}>${esc(hdr(i))}</option>`).join('')}</select></div>`;
   openSheet(`<div class="ss"><h2>Importar movimentos</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
-  <p class="note">Confirma as colunas. Usa Montante, ou Débito e Crédito se o extrato os separar.</p>
+  ${fixed?'<p class="note">Extrato do ActivoBank em PDF reconhecido. Os valores foram conferidos com o saldo de cada linha.</p>':`<p class="note">Confirma as colunas. Usa Montante, ou Débito e Crédito se o extrato os separar.</p>
   <div class="grid2">${sel('d','Data')}${sel('n','Descrição')}${sel('a','Montante')}${sel('deb','Débito')}${sel('cre','Crédito')}</div>
-  <label class="ck"><input type="checkbox" id="inv"> Inverter sinal (se as despesas aparecerem como receitas)</label>
+  <label class="ck"><input type="checkbox" id="inv"> Inverter sinal (se as despesas aparecerem como receitas)</label>`}
   <div id="pv"></div><div class="actions"><button class="btn y" id="iok">Importar</button></div>`,el=>{
     const ok=el.querySelector('#iok'),pv=el.querySelector('#pv');
     const calc=()=>{
@@ -474,8 +528,8 @@ function vSet(){
   ${exp.map(c=>crow(c,`<input class="bin" inputmode="decimal" data-b="${esc(c.id)}" value="${numIn(c.budget)}" placeholder="0" aria-label="Limite de ${esc(c.name)}">`)).join('')}
   <h2>Rendimentos e outras</h2>${oth.map(c=>crow(c,`<span class="note">${c.kind==='inc'?'Receita':'Fora dos totais'}</span>`)).join('')}
   <div class="actions"><button class="btn g" id="ncat">Nova categoria</button></div>
-  <h2>Importar extrato do ActivoBank</h2><p class="note">No site do ActivoBank, exporta os movimentos da conta (CSV ou Excel) e escolhe o ficheiro aqui. Os movimentos que já existem são ignorados.</p>
-  <div class="actions"><label class="btn y" for="file">Escolher ficheiro</label></div><input type="file" id="file" accept=".csv,.txt,.xls,.xlsx,text/csv" hidden>
+  <h2>Importar extrato do ActivoBank</h2><p class="note">No site do ActivoBank, descarrega o extrato (PDF) ou exporta os movimentos (CSV ou Excel) e escolhe o ficheiro aqui. Os movimentos que já existem são ignorados.</p>
+  <div class="actions"><label class="btn y" for="file">Escolher ficheiro</label></div><input type="file" id="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv" hidden>
   <details class="card" style="margin-top:18px"><summary>Regras automáticas (${rules.length})</summary><p class="note">Quando mudas a categoria de um movimento importado, a app aprende e aplica-a nas próximas importações.</p>${rules.length?rules.map(([k,v])=>`<div class="row"><span class="nm">${esc(k)} → ${esc(cat(v).name)}</span><button class="ib" data-rd="${esc(k)}" aria-label="Apagar regra">✕</button></div>`).join(''):'<p class="note">Ainda não há regras.</p>'}</details>
   <h2>Cópia de segurança</h2><p class="note">Copia os dados para uma nota ou email; podes restaurá-los aqui mais tarde.</p><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div>`;
 }
