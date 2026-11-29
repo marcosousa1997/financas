@@ -146,11 +146,11 @@ const fmtD=d=>{const[,m,dd]=d.split('-');return +dd+' '+MC[m-1]};
 const fmtDay=d=>{const dt=new Date(d+'T12:00:00');const[y,m,dd]=d.split('-');return cap(DS[dt.getDay()])+', '+(+dd)+' de '+MES[m-1]+(y!==S.cur.slice(0,4)?' '+y:'')};
 const numIn=n=>n?String(n).replace('.',','):'';
 
-const DEF_CATS=[['casa','Casa','#9db4c0','exp'],['super','Supermercado','#a3c4a8','exp'],['rest','Restaurantes','#e3b28a','exp'],['carro','Carro','#b9a7d6','exp'],['bebe','Bebé','#f2b8c6','exp'],['saude','Saúde','#8fc9c4','exp'],['subs','Subscrições','#d6cc8f','exp'],['lazer','Lazer','#e8a0a0','exp'],['roupa','Roupa','#a8b8e8','exp'],['desporto','Desporto','#9fd0e8','exp'],['credito','Prestações','#d9a6a6','exp'],['outros','Outros','#bdbdb6','exp'],['salario','Salário','#7fc48a','inc'],['outros-r','Outros rendimentos','#a6d9a0','inc'],['transf','Transferências','#cfcfca','x']].map(([id,name,color,kind])=>({id,name,color,kind,budget:0}));
-const DEF_GROUP={desporto:'Bem-estar',credito:'Créditos',super:'Alimentação',rest:'Alimentação',casa:'Casa',carro:'Transportes',bebe:'Família',saude:'Saúde',subs:'Lazer e subscrições',lazer:'Lazer e subscrições',roupa:'Compras',outros:'Outros'};
+const DEF_CATS=[['casa','Casa','#9db4c0','exp'],['super','Supermercado','#a3c4a8','exp'],['rest','Restaurantes','#e3b28a','exp'],['carro','Carro','#b9a7d6','exp'],['bebe','Bebé','#f2b8c6','exp'],['saude','Saúde','#8fc9c4','exp'],['subs','Subscrições','#d6cc8f','exp'],['lazer','Lazer','#e8a0a0','exp'],['roupa','Roupa','#a8b8e8','exp'],['desporto','Desporto','#9fd0e8','exp'],['credito','Prestações','#d9a6a6','exp'],['levant','Levantamentos','#c9b99a','exp'],['outros','Outros','#bdbdb6','exp'],['salario','Salário','#7fc48a','inc'],['outros-r','Outros rendimentos','#a6d9a0','inc'],['transf','Transferências','#cfcfca','x']].map(([id,name,color,kind])=>({id,name,color,kind,budget:0}));
+const DEF_GROUP={desporto:'Bem-estar',credito:'Créditos',levant:'Dinheiro',super:'Alimentação',rest:'Alimentação',casa:'Casa',carro:'Transportes',bebe:'Família',saude:'Saúde',subs:'Lazer e subscrições',lazer:'Lazer e subscrições',roupa:'Compras',outros:'Outros'};
 const KW={desporto:['balizaslandia','padel','ginasio','decathlon'],credito:['dd abanca','prestacao credito'],super:['continente','pingo doce','lidl','aldi','intermarche','mercadona','minipreco','auchan','froiz','meu super','spar '],rest:['restaurante','palheiro velho','gertal','bosch security','rest ','mcdonald','burger king','telepizza','pizza','cafe','pastelaria','uber eats','glovo','bolt food','churrasqueira','tasca','snack'],carro:['tesla','viaverde','supercharger','galp','repsol','prio ','cepsa',' bp ','mobi.e','mobie','via verde','portagem','ionity','miio','parque','emel','oficina','pneu'],casa:['edp','endesa','goldenergy','iberdrola','agua','indaqua','meo ','vodafone',' nos ','digi ','condominio','prestacao','renda','ikea','leroy','aki ','bricomarche'],bebe:['prenatal','chicco','zippy','fraldas','dodot','mothercare','okaidi','bebe','baby'],saude:['farmacia','unilabs','clinica','hospital',' cuf ','lusiadas','dentista','wells','optica'],subs:['netflix','spotify','disney','hbo','apple.com','icloud','google','prime video','amazon prime','youtube','chatgpt','openai','anthropic','claude.ai'],lazer:['cinema','fnac','worten','steam','playstation','booking','airbnb','ryanair','easyjet',' tap ','ginasio'],roupa:['zara','primark','h&m','pull&bear','bershka','decathlon','sport zone','mango','massimo dutti'],salario:['vencimento','salario','ordenado'],transf:['transferencia','trf ','trf.','poupanca']};
 
-const DEF_ACC=[['pessoal','Pessoal','corrente',true],['conjunta','Conjunta','corrente',true],['invest','Investimentos','invest',false],['monetario','Monetário','poupanca',false],['numerario','Numerário','poupanca',false]].map(([id,name,type,budget])=>({id,name,type,budget,number:'',reserved:0,anchor:null,history:[],positions:[]}));
+const DEF_ACC=[['pessoal','Pessoal','corrente',true],['conjunta','Conjunta','corrente',true],['invest','Investimentos','invest',false],['numerario','Numerário','poupanca',false]].map(([id,name,type,budget])=>({id,name,type,budget,number:'',reserved:0,anchor:null,history:[],positions:[]}));
 const ACC_T={corrente:'Conta à ordem',poupanca:'Poupança',invest:'Investimentos'};
 const LOGO_KW={"continente": "continente.pt", "pingo doce": "pingodoce.pt", "lidl": "lidl.pt", "aldi": "aldi.pt", "intermarche": "intermarche.pt", "mercadona": "mercadona.pt", "minipreco": "minipreco.pt", "auchan": "auchan.pt", "spar ": "spar.pt", "mcdonald": "mcdonalds.pt", "burger king": "burgerking.pt", "telepizza": "telepizza.pt", "uber eats": "ubereats.com", "glovo": "glovoapp.com", "bolt": "bolt.eu", "uber": "uber.com", "galp": "galp.com", "repsol": "repsol.pt", "prio ": "prio.pt", "cepsa": "cepsa.pt", " bp ": "bp.com", "viaverde": "viaverde.pt", "via verde": "viaverde.pt", "tesla": "tesla.com", "supercharger": "tesla.com", "ionity": "ionity.eu", "miio": "miio.pt", "emel": "emel.pt", "meo ": "meo.pt", " nos ": "nos.pt", "vodafone": "vodafone.pt", "digi ": "digi.pt", "edp": "edp.pt", "endesa": "endesa.pt", "goldenergy": "goldenergy.pt", "iberdrola": "iberdrola.pt", "ikea": "ikea.com", "leroy": "leroymerlin.pt", "aki ": "aki.pt", "bricomarche": "bricomarche.pt", "worten": "worten.pt", "fnac": "fnac.pt", "zara": "zara.com", "primark": "primark.com", "h&m": "hm.com", "pull&bear": "pullandbear.com", "bershka": "bershka.com", "mango": "mango.com", "massimo dutti": "massimodutti.com", "decathlon": "decathlon.pt", "sport zone": "sportzone.pt", "wells": "wells.pt", "unilabs": "unilabs.pt", " cuf ": "cuf.pt", "lusiadas": "lusiadas.pt", "prenatal": "prenatal.pt", "chicco": "chicco.pt", "zippy": "zippykidstore.com", "mothercare": "mothercare.pt", "okaidi": "okaidi.pt", "dodot": "dodot.pt", "netflix": "netflix.com", "spotify": "spotify.com", "disney": "disneyplus.com", "hbo": "hbomax.com", "apple.com": "apple.com", "icloud": "apple.com", "youtube": "youtube.com", "google": "google.com", "amazon": "amazon.es", "prime video": "primevideo.com", "chatgpt": "openai.com", "openai": "openai.com", "anthropic": "anthropic.com", "claude.ai": "anthropic.com", "ryanair": "ryanair.com", "easyjet": "easyjet.com", " tap ": "flytap.com", "booking": "booking.com", "airbnb": "airbnb.com", "steam": "steampowered.com", "playstation": "playstation.com", "abanca": "abanca.pt", "mb way": "mbway.pt", "bosch": "bosch.com", "gertal": "gertal.pt", "vencimento": "activobank.pt", "trf ": "activobank.pt", "lev atm": "activobank.pt"};
 const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:'',by:(()=>{try{return localStorage.getItem('fin2.by')||'tipo'}catch(e){return 'tipo'}})(),per:'mes',open:new Set()};
@@ -228,6 +228,17 @@ function migrate(){
   }
   st.v=2;save('settings');touched.forEach(ym=>save('m-'+ym));
 }
+function migrate3(){
+  const st=S.set;if(st.v>=3)return;const touched=new Set();
+  if(!st.cats.some(c=>c.id==='levant'))st.cats.splice(Math.max(st.cats.findIndex(c=>c.id==='outros'),0),0,{id:'levant',name:'Levantamentos',color:'#c9b99a',kind:'exp',budget:0,group:'Dinheiro'});
+  for(const ym in S.months){const arr=S.months[ym];for(let i=arr.length-1;i>=0;i--){const t=arr[i];
+    if(t.id.startsWith('atm-')&&t.src==='csv'){arr.splice(i,1);touched.add(ym);continue}
+    if(t.src==='csv'&&ATM(t.n)&&t.c==='transf'){t.c='levant';touched.add(ym)}}}
+  const M=st.accounts.find(a=>a.id==='monetario'),N=st.accounts.find(a=>a.id==='numerario');
+  if(M&&N){for(const ym in S.months)for(const t of S.months[ym])if(t.acc==='monetario'){t.acc='numerario';touched.add(ym)}
+    if(!N.anchor&&M.anchor){N.anchor=M.anchor;N.history=M.history}st.accounts=st.accounts.filter(a=>a!==M)}
+  st.v=3;save('settings');touched.forEach(ym=>save('m-'+ym));
+}
 async function pull(){
   if(pulling||!sb||!session)return;pulling=true;
   try{
@@ -240,7 +251,7 @@ async function pull(){
     const keepLocalSet=(OB.set&&S.set)||(!st.data&&S.set&&ready);
     applyData(keepLocalSet?S.set:(st.data&&st.data.data),merged);
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
-    migrate();syncState='ok';ready=true;persist();route();flush();
+    migrate();migrate3();syncState='ok';ready=true;persist();route();flush();
   }catch(e){
     syncState='erro';console.warn('pull',e);
     if(!ready)showLogin('Não consegui ligar ao servidor. Verifica a internet e tenta de novo.');
@@ -322,7 +333,7 @@ const ruleKey=n=>norm(n).replace(/\d+/g,' ').replace(/\s+/g,' ').trim().slice(0,
 function autoCat(n,sign){
   const s=norm(n);
   for(const k in S.set.rules){if(k.length>2&&s.includes(k)){const id=S.set.rules[k];if(S.set.cats.some(c=>c.id===id))return id}}
-  if(sign<0)for(const[w,id]of[['lev atm','transf'],['mb way','outros']])if(s.includes(w)&&S.set.cats.some(c=>c.id===id))return id;
+  if(sign<0)for(const[w,id]of[['lev atm','levant'],['mb way','outros']])if(s.includes(w)&&S.set.cats.some(c=>c.id===id))return id;
   for(const id in KW){const c=S.set.cats.find(x=>x.id===id);if(!c)continue;if(sign>0&&c.kind==='exp')continue;if(sign<0&&c.kind==='inc')continue;if(KW[id].some(w=>s.includes(w)))return id}
   return null;
 }
@@ -485,7 +496,7 @@ function importSheet(rows,det,fixed){
     ok.onclick=()=>{
       const touched=new Set();let newest='';
       const A=acc(ia);
-      for(const p of res){const t={id:rid(),d:p.d,a:p.a,c:A.budget?(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r')):'transf',n:p.n.slice(0,140),src:'csv',acc:A.id};const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);if(t.d>newest)newest=t.d;if(A.type==='corrente'){const mm=mirrorATM(t);if(mm){(S.months[mm.d.slice(0,7)]=S.months[mm.d.slice(0,7)]||[]).push(mm);touched.add(mm.d.slice(0,7))}}}
+      for(const p of res){const t={id:rid(),d:p.d,a:p.a,c:A.budget?(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r')):'transf',n:p.n.slice(0,140),src:'csv',acc:A.id};const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);if(t.d>newest)newest=t.d}
       for(const{p,t}of links){const old=removeTx(t.id);if(!old)continue;const nt={...old,d:p.d,n:p.n.slice(0,140),src:'csv'};const ym=nt.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(nt);touched.add(ym);touched.add(old.d.slice(0,7));
         if(A.budget&&nt.c){const k=ruleKey(p.n),g=autoCat(p.n,Math.sign(p.a));if(k.length>2&&g!==nt.c)S.set.rules[k]=nt.c}}
       for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
@@ -703,8 +714,10 @@ function txForm(t0,acc0){
   <div id="fcw"><label class="f">Categoria</label><div class="chips" id="fcs"></div></div>
   <label class="f" for="fd">Data</label><input id="fd" type="date" value="${esc(t.d)}">
   <label class="f" for="fw">Site do comerciante, para o logótipo (opcional)</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
+  ${ed&&ATM(t.n)&&t.a<0&&S.set.accounts.some(a=>a.id==='numerario')?`<div class="card" style="margin-top:14px"><p class="note" style="margin-top:0">${findTx('atm-'+t.id)?'Este levantamento já foi depositado no Numerário.':'Este dinheiro foi para a poupança em numerário?'}</p>${findTx('atm-'+t.id)?'':'<button class="btn g" id="fatm" type="button" style="width:100%">Sim, depositar no Numerário</button>'}</div>`:''}
   <p class="note over" id="ferr" role="alert"></p>
   <div class="actions">${ed?'<button class="btn d" id="fdel">Apagar</button>':''}<button class="btn y" id="fok">Guardar</button></div>`,el=>{
+    const fatm=el.querySelector('#fatm');if(fatm)fatm.onclick=()=>{const f=findTx(t.id);if(!f)return;f.t.c='transf';save('m-'+f.ym);const m=mirrorATM(f.t);if(m){(S.months[m.d.slice(0,7)]=S.months[m.d.slice(0,7)]||[]).push(m);ensureMonth(m.d.slice(0,7));save('m-'+m.d.slice(0,7))}closeSheet();render();toast('Depositado no Numerário: '+eur(-f.t.a))};
     const fn=el.querySelector('#fn');
     const paint=()=>{
       const A=acc(ac),fa=el.querySelector('#facc');
