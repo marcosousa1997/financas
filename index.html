@@ -248,7 +248,7 @@ function mirrorPU(t){
   return findTx(m.id)?null:m;
 }
 function mirrorATM(t){ // levantamento na conta à ordem -> depósito na conta Numerário
-  const N=S.set.accounts.find(a=>a.id==='numerario');if(!N||!ATM(t.n)||t.a>=0)return null;
+  const N=S.set.accounts.find(a=>a.id==='numerario');if(!N||!(ATM(t.n)||t.c==='levant'||t.c==='transf')||t.a>=0)return null;
   const m={id:'atm-'+t.id,d:t.d,a:-t.a,c:'transf',n:'Levantamento ATM → numerário',src:'csv',acc:N.id};
   return findTx(m.id)?null:m;
 }
@@ -408,7 +408,7 @@ function accPend(a){let n=0,v=0;for(const ym in S.months)for(const t of S.months
 function accBal(a){if(a.type==='invest'&&a.positions&&a.positions.length)return posVal(a);let v=a.anchor?a.anchor.v:0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&(!a.anchor||t.d>a.anchor.d||isPend(a,t)))v+=t.a;return Math.round(v*100)/100}
 const accHasTx=id=>Object.values(S.months).some(m=>m.some(t=>(t.acc||'pessoal')===id));
 const cat=id=>S.set.cats.find(c=>c.id===id)||{id:'',name:'Sem categoria',color:'#bdbdb6',kind:'exp',budget:0};
-function totals(ym){const it=(S.months[ym]||[]).filter(t=>accOf(t).budget&&(!S.ha||(t.acc||'pessoal')===S.ha));let spent=0,inc=0;const by={};for(const t of it){const c=cat(t.c);if(c.kind==='exp'){spent-=t.a;by[c.id]=(by[c.id]||0)-t.a}else if(c.kind==='inc')inc+=t.a}return{spent,inc,by}}
+function totals(ym,only){const it=(S.months[ym]||[]).filter(t=>accOf(t).budget&&(!S.ha||(t.acc||'pessoal')===S.ha)&&(!only||only.has(t.acc||'pessoal')));let spent=0,inc=0;const by={};for(const t of it){const c=cat(t.c);if(c.kind==='exp'){spent-=t.a;by[c.id]=(by[c.id]||0)-t.a}else if(c.kind==='inc')inc+=t.a}return{spent,inc,by}}
 function ensureMonth(ym){if(!S.set.months.includes(ym)){S.set.months.push(ym);S.set.months.sort()}}
 function putTx(t){const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);ensureMonth(ym);save('m-'+ym)}
 function findTx(id){for(const ym in S.months){const i=S.months[ym].findIndex(t=>t.id===id);if(i>=0)return{ym,i,t:S.months[ym][i]}}return null}
@@ -622,7 +622,12 @@ function openSheet(html,mount){
 function logoFor(n){const s=norm(n),k=ruleKey(n);if(k&&S.set.logos[k])return S.set.logos[k];for(const key in S.set.logos)if(key.length>2&&s.includes(key))return S.set.logos[key];for(const w in LOGO_KW)if(s.includes(w))return LOGO_KW[w];return ''}
 const CAT_IC={"casa": "<path d=\"M3 11l9-7 9 7\"/><path d=\"M5 10v10h14V10\"/><path d=\"M10 20v-6h4v6\"/>", "super": "<path d=\"M3 4h2l2.4 11h11.2L21 8H6.2\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "rest": "<path d=\"M5 3v8a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M7 13v8\"/><path d=\"M17 21V3c-2 0-3 2-3 6v4h3\"/>", "carro": "<path d=\"M5 16V11l2-5h10l2 5v5\"/><path d=\"M3 16h18v3H3z\"/><circle cx=\"7.5\" cy=\"13\" r=\"1\"/><circle cx=\"16.5\" cy=\"13\" r=\"1\"/>", "bebe": "<circle cx=\"12\" cy=\"9\" r=\"5\"/><path d=\"M10 8h.01M14 8h.01M10.5 11a2 2 0 0 0 3 0\"/><path d=\"M7 21a5 5 0 0 1 10 0\"/>", "saude": "<path d=\"M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z\"/><path d=\"M12 9v5M9.5 11.5h5\"/>", "subs": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/><path d=\"M20 12a8 8 0 0 1-14 5.3L4 15\"/><path d=\"M4 20v-5h5\"/>", "lazer": "<path d=\"M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2z\"/><path d=\"M12 9l1 2 2 .3-1.5 1.4.4 2.1L12 14l-1.9.8.4-2.1L9 11.3l2-.3z\"/>", "roupa": "<path d=\"M8 3l4 3 4-3 5 4-3 3v11H6V10L3 7z\"/>", "desporto": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7l4 3-1.5 5h-5L8 10z\"/>", "credito": "<rect x=\"3\" y=\"6\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M3 10h18M7 15h4\"/>", "levant": "<rect x=\"3\" y=\"7\" width=\"18\" height=\"10\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/><path d=\"M6 10v4M18 10v4\"/>", "compras": "<path d=\"M5 8h14l-1 12H6z\"/><path d=\"M9 8V6a3 3 0 0 1 6 0v2\"/>", "outros": "<circle cx=\"6\" cy=\"12\" r=\"1.5\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\"/><circle cx=\"18\" cy=\"12\" r=\"1.5\"/>", "salario": "<rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M8 7V5h8v2M12 11v5M9.5 13.5L12 16l2.5-2.5\"/>", "outros-r": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 8v8M8 12h8\"/>", "transf": "<path d=\"M4 8h14l-3-3M20 16H6l3 3\"/>"};
 const catSvg=c=>CAT_IC[c.id]?`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#14161a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAT_IC[c.id]}</svg>`:esc(c.name.slice(0,1));
-const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}${d?`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
+// logótipos: Google (domínio, depois www.), depois DuckDuckGo; o "globo" genérico do Google (16 px) conta como falha
+const LOGO_SRC=[d=>`https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`,d=>`https://www.google.com/s2/favicons?domain=www.${encodeURIComponent(d)}&sz=128`,d=>`https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`];
+window.logoFb=(img,ok)=>{const st=+img.dataset.st||0;if(ok&&(st===LOGO_SRC.length-1||img.naturalWidth>16)){img.style.visibility='visible';return}
+  let n=st+1;if(n===1&&/^www\./.test(img.dataset.d))n=2;if(n>=LOGO_SRC.length){img.remove();return}img.dataset.st=n;img.src=LOGO_SRC[n](img.dataset.d)};
+const logoImg=(d,attrs='')=>`<img src="${LOGO_SRC[0](d)}" data-d="${esc(d)}" alt="" loading="lazy" style="visibility:hidden" onload="logoFb(this,1)" onerror="logoFb(this,0)" ${attrs}>`;
+const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}${d?logoImg(d):''}</span>`};
 const txRow=t=>{const c=cat(t.c);return `<button class="tx" data-tx="${esc(t.id)}">${icon(c,t.n)}<span class="t"><b>${esc(t.n||c.name)}</b><span>${t.note?'<i style="font-style:normal;color:var(--ink)">'+esc(t.note)+'</i> · ':''}${esc(c.name)} · ${fmtD(t.d)}${(t.acc||'pessoal')!=='pessoal'?' · '+esc(accOf(t).name):''}</span></span><span class="amt ${t.a>0?'pos':''}">${t.a>0?'+':''}${eur(t.a)}</span></button>`};
 
 /* ---------- análises ---------- */
@@ -654,6 +659,9 @@ function recurring(){
   for(const ym of months)for(const t of S.months[ym]||[]){if(t.a>=0||!accOf(t).budget||!isSpend(t))continue;const k=mkey(t.n);if(k.length<3)continue;(by[k]=by[k]||[]).push(t)}
   for(const k in by){if(S.set.notRecurring[k])continue;const ts=by[k].sort((a,b)=>a.d.localeCompare(b.d)),ms=[...new Set(ts.map(t=>t.d.slice(0,7)))];if(ms.length<2)continue;
     const med=median(ts.map(t=>-t.a));if(med<8||!ts.every(t=>Math.abs(-t.a-med)<=Math.max(med*.2,2)))continue;
+    // uma conta fixa paga-se uma vez por mês, mais ou menos no mesmo dia; lojas precisam de 3 meses seguidos
+    if(ts.length>ms.length)continue;const dd=ts.map(t=>+t.d.slice(8));if(Math.max(...dd)-Math.min(...dd)>7&&Math.max(...dd)-Math.min(...dd)<24)continue;
+    if(['compras','roupa','rest','super','levant','lazer','outros'].includes(ts[ts.length-1].c)&&ms.length<3)continue;
     const last=ms[ms.length-1],days=ts.filter(t=>t.d.startsWith(last)).map(t=>+t.d.slice(8));
     out[k]={key:k,n:ts[ts.length-1].n,amount:med,days,acc:ts[ts.length-1].acc||'pessoal',c:ts[ts.length-1].c,auto:true}}
   for(const k in S.set.recurring)out[k]={key:k,...S.set.recurring[k],auto:false};
@@ -661,14 +669,17 @@ function recurring(){
 }
 const rname=n=>{const d=logoFor(n);return d&&d!=='activobank.pt'?d.split('.')[0].toUpperCase():String(n).split(' ').slice(0,3).join(' ')};
 const isFixed=(t,R)=>t.c==='credito'||R.some(r=>r.key===mkey(t.n));
-function daily(ym){const d=dimOf(ym),a=new Array(d+1).fill(0);for(const t of S.months[ym]||[])if(inScope(t)&&isSpend(t))a[+t.d.slice(8)]-=t.a;for(let i=1;i<=d;i++)a[i]+=a[i-1];return a}
+// contas com movimentos em ambos os meses: comparar só estas (evita +87% por faltar um extrato no mês anterior)
+function cmpAccs(a,b){const has=ym=>new Set((S.months[ym]||[]).filter(t=>accOf(t).budget).map(t=>t.acc||'pessoal'));const A=has(a),B=has(b),C=new Set([...A].filter(x=>B.has(x)));return C.size&&C.size<A.size?C:null}
+const cmpNote=ca=>ca&&!S.ha?` <span class="note">(só ${[...ca].map(id=>esc(acc(id).name)).join(' e ')}: a única com dados nos dois meses)</span>`:'';
+function daily(ym,only){const d=dimOf(ym),a=new Array(d+1).fill(0);for(const t of S.months[ym]||[])if(inScope(t)&&isSpend(t)&&(!only||only.has(t.acc||'pessoal')))a[+t.d.slice(8)]-=t.a;for(let i=1;i<=d;i++)a[i]+=a[i-1];return a}
 function line(pts,maxX,maxY,color,dash){if(pts.length<2)return'';return `<polyline fill="none" stroke="${color}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" ${dash?'stroke-dasharray="5 4"':''} points="${pts.map(([x,y])=>`${(x/maxX*100).toFixed(2)},${(40-y/maxY*40).toFixed(2)}`).join(' ')}"/>`}
 function wPace(m,y){
-  const cur=daily(S.cur),pm=shiftYm(S.cur,-1),prev=daily(pm),dim=cur.length-1,isNow=S.cur===TODAY().slice(0,7),D=isNow?new Date().getDate():dim;
+  const pm=shiftYm(S.cur,-1),ca=cmpAccs(S.cur,pm),cur=daily(S.cur,ca),prev=daily(pm,ca),dim=cur.length-1,isNow=S.cur===TODAY().slice(0,7),D=isNow?new Date().getDate():dim;
   const bud=S.ha?0:S.set.cats.filter(c=>c.kind==='exp'&&c.budget>0).reduce((s,c)=>s+c.budget,0);
   const maxY=Math.max(cur[D],prev[prev.length-1],bud,1)*1.05,maxX=Math.max(dim,prev.length-1)-1||1;
   const pc=prev[Math.min(D,prev.length-1)],dif=pc>0?(cur[D]-pc)/pc*100:null;
-  const msg=cur[D]===0&&pc===0?'Ainda sem despesas para comparar.':`Até dia ${D} gastaste <b>${eur(cur[D])}</b>${dif==null?'':` · <b class="${dif>0?'over':'pos'}">${dif>0?'+':''}${Math.round(dif)}%</b> que em ${MES[+pm.slice(5)-1]} no mesmo dia`}.`;
+  const msg=cur[D]===0&&pc===0?'Ainda sem despesas para comparar.':`Até dia ${D} gastaste <b>${eur(cur[D])}</b>${dif==null?'':` · <b class="${dif>0?'over':'pos'}">${dif>0?'+':''}${Math.round(dif)}%</b> que em ${MES[+pm.slice(5)-1]} no mesmo dia`}.${cmpNote(ca)}`;
   return `<div class="card w"><h3>Ritmo do mês</h3><p class="note" style="margin:0 0 8px">${msg}</p>
   <svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-label="Gasto acumulado por dia">${bud?line([[0,0],[maxX,bud]],maxX,maxY,'var(--mute)',true):''}${line(prev.slice(1).map((v,i)=>[i,v]),maxX,maxY,'var(--con)')}${line(cur.slice(1,D+1).map((v,i)=>[i,v]),maxX,maxY,'var(--acc)')}</svg>
   <div class="legend"><span><i style="background:var(--acc)"></i>${cap(MES[m-1])}</span><span><i style="background:var(--con)"></i>${cap(MES[+pm.slice(5)-1])}</span>${bud?'<span><i style="background:var(--mute)"></i>Ritmo do orçamento</span>':''}</div></div>`;
@@ -688,7 +699,7 @@ function wForecast(){
   if(!P.anchor&&!accHasTx(P.id))return `<div class="card w"><h3>Previsão até ao ordenado</h3><p class="note" style="margin:0">Define o saldo da conta ${esc(P.name)} em Contas para veres a previsão.</p></div>`;
   return `<div class="card w"><h3>Previsão até ao ordenado</h3><p class="note" style="margin:0 0 10px">${esc(P.name)} · ${sal.length?'ordenado':'fim do mês'} a ${fmtD(payDate)} (daqui a ${days} dia${days===1?'':'s'})</p>
   <div class="ss"><span>Saldo hoje</span><b class="amt">${eur(bal)}</b></div>
-  <div class="ss note"><span>Fixos que faltam${due.length?' ('+[...new Set(due.map(r=>rname(r.n)))].slice(0,3).map(esc).join(', ')+')':''}</span><span class="amt">−${eur(fixed)}</span></div>
+  <div class="ss note"><span>Fixos que faltam${due.length?' ('+[...new Set(due.map(r=>rname(r.n)))].slice(0,3).map(esc).join(', ')+')':''}</span><span class="amt">${fixed>0.005?'−'+eur(fixed):eur(0)}</span></div>
   <div class="ss note"><span>Gastos variáveis (média de ${eur(v30/30)}/dia)</span><span class="amt">−${eur(varEst)}</span></div>
   <div class="ss" style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><b>Previsto a ${fmtD(payDate)}</b><b class="amt ${fc<0?'over':''}" style="font-size:20px">${eur(fc)}</b></div></div>`;
 }
@@ -763,7 +774,7 @@ function vHome(){
   let line;
   if(bud>0){const lim=exp.filter(c=>c.budget>0),sb=lim.reduce((x,c)=>x+(T.by[c.id]||0),0),part=lim.length<exp.length?' nas categorias com limite':'',rest=bud-sb;line=rest>=0?`Restam <b>${eur(rest)}</b>${part}`+(isNow&&dleft>0?` · ${eur(rest/dleft)} por dia até ao fim do mês`:''):`<b class="over">${eur(-rest)} acima</b> do orçamento${part}`}
   else line=S.ha?'O orçamento é para o total das contas: escolhe “Todas” para o comparar.':'Define limites por categoria em Ajustes para veres quanto te resta.';
-  const prev=totals(shiftYm(S.cur,-1)).spent,delta=prev>0?(T.spent-prev)/prev*100:null,bal=T.inc-T.spent;
+  const ca=cmpAccs(S.cur,shiftYm(S.cur,-1)),prev=totals(shiftYm(S.cur,-1),ca).spent,delta=prev>0?(totals(S.cur,ca).spent-prev)/prev*100:null,bal=T.inc-T.spent;
   const rows=exp.filter(c=>(T.by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(T.by[b.id]||0)-(T.by[a.id]||0)||b.budget-a.budget);
   const m6=[...Array(6)].map((_,i)=>shiftYm(S.cur,i-5)),vals=m6.map(k=>Math.max(totals(k).spent,0)),mx=Math.max(...vals,1);
   const recent=(S.months[S.cur]||[]).filter(t=>!S.ha||(t.acc||'pessoal')===S.ha).slice().sort((a,b)=>b.d.localeCompare(a.d)).slice(0,5);
@@ -887,7 +898,7 @@ function noLogoList(){const m={};
     const e=m[k]=m[k]||{k,n:t.n,c:t.c,d:t.d,cnt:0,v:0};e.cnt++;e.v-=t.a;if(t.d>e.d){e.d=t.d;e.n=t.n;e.c=t.c}}
   return Object.values(m).sort((a,b)=>b.cnt-a.cnt||b.v-a.v)}
 function logoSheet(){
-  const L=noLogoList(),fav=d=>`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=64" alt="" width="28" height="28" style="border-radius:7px" onerror="this.style.visibility='hidden'">`;
+  const L=noLogoList(),fav=d=>logoImg(d,'width="28" height="28"').replace('style="visibility:hidden"','style="visibility:hidden;border-radius:7px"');
   openSheet(`<div class="ss"><h2>Logótipos</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
   <p class="note">Comerciantes sem logótipo, dos mais frequentes para os menos. Escreve o site (ex.: <b>continente.pt</b>) e o logótipo passa a aparecer em todos os movimentos desse comerciante. Se não tiver site, carrega em <b>Sem site</b> para o tirar da lista.</p>
   ${L.length?`<div class="list" id="ll">${L.map(e=>`<div class="lgr" data-lk="${esc(e.k)}" style="padding:10px 0;border-bottom:1px solid var(--line)">
@@ -1016,10 +1027,13 @@ function txForm(t0,acc0){
   <label class="f" for="fd">Data</label><input id="fd" type="date" value="${esc(t.d)}">
   <label class="ck"><input type="checkbox" id="frec"${recurring().some(r=>r.key===mkey(t.n))?' checked':''}> Despesa fixa mensal (repete todos os meses)</label>
   <label class="f" for="fw">Site do comerciante, para o logótipo (opcional)</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
-  ${ed&&ATM(t.n)&&t.a<0&&S.set.accounts.some(a=>a.id==='numerario')?`<div class="card" style="margin-top:14px"><p class="note" style="margin-top:0">${findTx('atm-'+t.id)?'Este levantamento já foi depositado no Numerário.':'Este dinheiro foi para a poupança em numerário?'}</p>${findTx('atm-'+t.id)?'':'<button class="btn g" id="fatm" type="button" style="width:100%">Sim, depositar no Numerário</button>'}</div>`:''}
+  ${ed&&(ATM(t.n)||t.c==='levant'||findTx('atm-'+t.id))&&t.a<0&&t.acc!=='numerario'&&S.set.accounts.some(a=>a.id==='numerario')?(()=>{const sv=!!findTx('atm-'+t.id);return `<div class="card" style="margin-top:14px"><b>Objetivo do levantamento</b><div class="seg" style="margin-top:10px" role="group" aria-label="Objetivo do levantamento"><button type="button" data-atm="buy" aria-pressed="${!sv}">Compras</button><button type="button" data-atm="save" aria-pressed="${sv}">Poupança</button></div><p class="note" style="margin:8px 0 0">${sv?'Conta como transferência para o Numerário: não entra nas despesas.':'Conta como despesa em dinheiro (categoria Levantamentos).'}</p></div>`})():''}
   <p class="note over" id="ferr" role="alert"></p>
   <div class="actions">${ed?'<button class="btn d" id="fdel">Apagar</button><button class="btn g" id="fdup">Duplicar</button>':''}<button class="btn y" id="fok">Guardar</button></div>`,el=>{
-    const fatm=el.querySelector('#fatm');if(fatm)fatm.onclick=()=>{const f=findTx(t.id);if(!f)return;f.t.c='transf';save('m-'+f.ym);const m=mirrorATM(f.t);if(m){(S.months[m.d.slice(0,7)]=S.months[m.d.slice(0,7)]||[]).push(m);ensureMonth(m.d.slice(0,7));save('m-'+m.d.slice(0,7))}closeSheet();render();toast('Depositado no Numerário: '+eur(-f.t.a))};
+    el.querySelectorAll('[data-atm]').forEach(b=>b.onclick=()=>{const f=findTx(t.id);if(!f)return;const sv=b.dataset.atm==='save',has=findTx('atm-'+t.id);
+      if(sv&&!has){f.t.c='transf';save('m-'+f.ym);const m=mirrorATM(f.t);if(m){(S.months[m.d.slice(0,7)]=S.months[m.d.slice(0,7)]||[]).push(m);ensureMonth(m.d.slice(0,7));save('m-'+m.d.slice(0,7))}toast('Poupança: '+eur(-f.t.a)+' no Numerário')}
+      else if(!sv&&has){removeTx('atm-'+t.id);f.t.c='levant';save('m-'+f.ym);toast('Levantamento conta como despesa')}
+      closeSheet();render()});
     const fn=el.querySelector('#fn'),frec=el.querySelector('#frec');frec.addEventListener('change',()=>{frec.dataset.touched='1'});fn.addEventListener('input',()=>{if(!frec.dataset.touched)frec.checked=recurring().some(r=>r.key===mkey(fn.value))});
     const paint=()=>{
       const A=acc(ac),fa=el.querySelector('#facc');
