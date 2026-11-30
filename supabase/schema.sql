@@ -59,3 +59,6 @@ grant select, insert, update        on public.user_settings to authenticated;
 
 -- Para projetos criados antes das contas múltiplas
 alter table public.transactions add column if not exists account text not null default 'pessoal';
+
+-- Notas nos movimentos
+alter table public.transactions add column if not exists note text;
