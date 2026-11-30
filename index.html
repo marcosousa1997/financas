@@ -810,7 +810,7 @@ function vAccounts(){
   <h2>Objetivos de poupança</h2>${vGoals()}`;
 }
 const bic=d=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-right:6px;flex:none">${d}</svg>`;
-const BIC={"am": "<path d=\"M12 5v14M5 12h14\"/>", "ab": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/><path d=\"M20 12a8 8 0 0 1-14 5.3L4 15\"/><path d=\"M4 20v-5h5\"/>", "fa2": "<path d=\"M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01\"/>", "ae": "<path d=\"M4 20h4L19 9l-4-4L4 16z\"/><path d=\"M13 7l4 4\"/>", "pn": "<path d=\"M12 5v14M5 12h14\"/>", "pq": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/>"};
+const BIC={"pb":"<path d=\"M4 17l6-6 4 4 6-7\"/><path d=\"M15 8h5v5\"/>","am": "<path d=\"M12 5v14M5 12h14\"/>", "ab": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/><path d=\"M20 12a8 8 0 0 1-14 5.3L4 15\"/><path d=\"M4 20v-5h5\"/>", "fa2": "<path d=\"M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01\"/>", "ae": "<path d=\"M4 20h4L19 9l-4-4L4 16z\"/><path d=\"M13 7l4 4\"/>", "pn": "<path d=\"M12 5v14M5 12h14\"/>", "pq": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/>"};
 function accSheet(a){
   const v=accBal(a),i=accInfo(a,v),inv=a.type==='invest',pos=inv&&a.positions.length;
   const mtx=Object.values(S.months).flat().filter(t=>(t.acc||'pessoal')===a.id).sort((x,y)=>y.d.localeCompare(x.d)).slice(0,4);
@@ -818,6 +818,7 @@ function accSheet(a){
   <div class="big" style="margin-top:14px">${eur(v)}</div><p class="note" style="margin:0">${i.line}${i.gain?' · '+i.gain:''}</p>
   ${pos?`<div class="list" style="background:var(--bg);box-shadow:none;margin-top:14px">${a.positions.map(x=>{const val=x.units*x.price,g=(x.price-x.avg)*x.units;return `<button class="row" data-pe="${esc(a.id)}|${esc(x.id)}"><span class="nm"><span><b style="font-weight:500">${esc(x.name)}</b><br><span class="note">${numIn(x.units)} × ${eur3(x.price)}${x.pd?' · '+fmtD(x.pd):''}</span></span></span><span class="amt">${eur(val)}<br><span class="note ${g<0?'over':'pos'}">${x.avg?(g>=0?'+':'')+eur(g):''}</span></span></button>`}).join('')}</div>`:''}
   <div class="grid2" style="gap:8px;margin-top:16px">
+    ${inv?`<button class="btn g ab2" data-pb="${esc(a.id)}">${bic(BIC.pb)}Registar compra</button>`:''}
     <button class="btn g ab2" data-am="${esc(a.id)}">${bic(BIC.am)}${a.budget?'Novo movimento':'Depositar / retirar'}</button>
     ${inv?`<button class="btn g ab2" data-pn="${esc(a.id)}">${bic(BIC.pn)}Nova posição</button>`:''}
     ${pos?`<button class="btn g ab2" data-pq="${esc(a.id)}">${bic(BIC.pq)}Atualizar cotações</button>`:`<button class="btn g ab2" data-ab="${esc(a.id)}">${bic(BIC.ab)}${inv?'Atualizar valor':'Atualizar saldo'}</button>`}
@@ -825,8 +826,8 @@ function accSheet(a){
     <button class="btn g ab2" data-ae="${esc(a.id)}">${bic(BIC.ae)}Editar conta</button>
   </div>
   ${mtx.length?`<h2 style="margin:20px 0 4px">Últimos movimentos</h2>${mtx.map(txRow).join('')}`:''}`,el=>{
-    el.addEventListener('click',e=>{const b=e.target.closest('[data-am],[data-pn],[data-pq],[data-ab],[data-ae],[data-pe],[data-fa2],[data-tx]');if(!b)return;const d=b.dataset;closeSheet();
-      if(d.am)txForm(null,d.am);else if(d.pn)posForm(a);else if(d.pq)quoteForm(a);else if(d.ab)balForm(a);else if(d.ae)accForm(a);
+    el.addEventListener('click',e=>{const b=e.target.closest('[data-pb],[data-am],[data-pn],[data-pq],[data-ab],[data-ae],[data-pe],[data-fa2],[data-tx]');if(!b)return;const d=b.dataset;closeSheet();
+      if(d.pb)buyForm(a);else if(d.am)txForm(null,d.am);else if(d.pn)posForm(a);else if(d.pq)quoteForm(a);else if(d.ab)balForm(a);else if(d.ae)accForm(a);
       else if(d.pe){const x=a.positions.find(k=>k.id===d.pe.split('|')[1]);if(x)posForm(a,x)}
       else if(d.fa2){S.fa=a.id;S.fc='';S.q='';location.hash='movimentos'}
       else if(d.tx){const f=findTx(d.tx);if(f)txForm(f.t)}});
@@ -866,6 +867,38 @@ function balForm(a){
   });
 }
 function snapInvest(a){const d=TODAY();a.history=(a.history||[]).filter(h=>h.d!==d).concat([{d,v:posVal(a)}]).sort((p,q)=>p.d.localeCompare(q.d)).slice(-120)}
+function buyForm(a){
+  const ps=a.positions||[],src=S.set.accounts.filter(k=>k.type!=='invest'),def=(src.find(k=>k.id===S.lastAcc)||src[0]||{}).id;let from=def;
+  openSheet(`<div class="ss"><h2>Registar compra</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
+  <p class="note" style="margin:0 0 6px">Sai dinheiro da conta escolhida (como transferência, fora das despesas) e entra no ativo em ${esc(a.name)}.</p>
+  <label class="f" for="bpos">Ativo</label><select id="bpos">${ps.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${numIn(x.units)} un.)</option>`).join('')}<option value="">Novo ativo…</option></select>
+  <div id="bnw"${ps.length?' hidden':''}><label class="f" for="bnm">Nome do novo ativo</label><input id="bnm" placeholder="Ex.: Certificado BCP S&amp;P 500"></div>
+  <div class="grid2"><div><label class="f" for="bu">Unidades compradas</label><input id="bu" inputmode="decimal" placeholder="7"></div><div><label class="f" for="bt">Total pago (€)</label><input id="bt" inputmode="decimal" placeholder="462,25"></div></div>
+  <p class="note" id="bpu" style="margin:4px 0 0">Inclui comissões e impostos: o preço médio fica certo.</p>
+  <label class="f" for="bd">Data</label><input id="bd" type="date" value="${TODAY()}">
+  <label class="f">Pago a partir de</label><div class="chips" id="bfrom">${src.map(k=>`<button type="button" class="chip" data-bf="${esc(k.id)}" aria-pressed="${k.id===from}"><span class="dot" style="background:${ACC_COL[k.type]}"></span>${esc(k.name)}</button>`).join('')}</div>
+  <p class="note over" id="berr" role="alert"></p>
+  <div class="actions"><button class="btn y" id="bok">Registar compra</button></div>`,el=>{
+    const sel=el.querySelector('#bpos'),nw=el.querySelector('#bnw'),g=id=>el.querySelector(id).value;
+    sel.onchange=()=>{nw.hidden=!!sel.value};
+    const upd=()=>{const u=parseNum(g('#bu')),t=parseNum(g('#bt'));el.querySelector('#bpu').textContent=u>0&&t>0?'Preço por unidade: '+eur3(t/u)+' (com comissões)':'Inclui comissões e impostos: o preço médio fica certo.'};
+    el.querySelector('#bu').oninput=upd;el.querySelector('#bt').oninput=upd;
+    el.querySelector('#bfrom').onclick=e=>{const b=e.target.closest('[data-bf]');if(!b)return;from=b.dataset.bf;el.querySelectorAll('[data-bf]').forEach(x=>x.setAttribute('aria-pressed',x===b))};
+    el.querySelector('#bok').onclick=()=>{const u=parseNum(g('#bu')),t=Math.round(parseNum(g('#bt'))*100)/100,d=parseDate(g('#bd')),err=el.querySelector('#berr');
+      if(!(u>0)){err.textContent='Indica as unidades compradas.';return}
+      if(!(t>0)){err.textContent='Indica o total pago, em euros.';return}
+      if(!d){err.textContent='Escolhe a data.';return}
+      if(!sel.value&&!g('#bnm').trim()){err.textContent='Dá um nome ao novo ativo.';return}
+      if(!from){err.textContent='Escolhe a conta de onde saiu o dinheiro.';return}
+      const A=S.set.accounts.find(k=>k.id===a.id);if(!A)return;A.positions=A.positions||[];
+      let x=A.positions.find(k=>k.id===sel.value);
+      if(x){const u0=+x.units||0,c0=u0*(+x.avg||x.price||0);x.units=Math.round((u0+u)*1e6)/1e6;x.avg=Math.round((c0+t)/x.units*1e4)/1e4;if(!(x.price>0))x.price=t/u}
+      else{x={id:rid(),name:g('#bnm').trim().slice(0,60),isin:'',units:u,avg:Math.round(t/u*1e4)/1e4,price:Math.round(t/u*1e4)/1e4,pd:d,url:''};A.positions.push(x)}
+      snapInvest(A);save('settings');S.lastAcc=from;
+      putTx({id:rid(),d,a:-t,c:'transf',n:('Compra '+x.name).slice(0,140),src:'manual',acc:from,note:numIn(u)+' un. '+x.name.slice(0,60)});
+      closeSheet();render();toast('Compra registada: '+numIn(u)+' un. por '+eur(t))};
+  });
+}
 function posForm(a,x0){
   const ed=!!x0,x=ed?{...x0}:{id:rid(),name:'',isin:'',units:0,avg:0,price:0,pd:TODAY(),url:''};
   openSheet(`<div class="ss"><h2>${ed?'Editar posição':'Nova posição'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
