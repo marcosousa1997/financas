@@ -153,7 +153,7 @@ const KW={desporto:['balizaslandia','padel','ginasio','decathlon'],credito:['dd 
 const DEF_ACC=[['pessoal','Pessoal','corrente',true],['conjunta','Conjunta','corrente',true],['invest','Investimentos','invest',false],['numerario','Numerário','poupanca',false]].map(([id,name,type,budget])=>({id,name,type,budget,number:'',reserved:0,anchor:null,history:[],positions:[]}));
 const ACC_T={corrente:'Conta à ordem',poupanca:'Poupança',invest:'Investimentos'};
 const LOGO_KW={"continente": "continente.pt", "pingo doce": "pingodoce.pt", "lidl": "lidl.pt", "aldi": "aldi.pt", "intermarche": "intermarche.pt", "mercadona": "mercadona.pt", "minipreco": "minipreco.pt", "auchan": "auchan.pt", "spar ": "spar.pt", "mcdonald": "mcdonalds.pt", "burger king": "burgerking.pt", "telepizza": "telepizza.pt", "uber eats": "ubereats.com", "glovo": "glovoapp.com", "bolt": "bolt.eu", "uber": "uber.com", "galp": "galp.com", "repsol": "repsol.pt", "prio ": "prio.pt", "cepsa": "cepsa.pt", " bp ": "bp.com", "viaverde": "viaverde.pt", "via verde": "viaverde.pt", "tesla": "tesla.com", "supercharger": "tesla.com", "ionity": "ionity.eu", "miio": "miio.pt", "emel": "emel.pt", "meo ": "meo.pt", " nos ": "nos.pt", "vodafone": "vodafone.pt", "digi ": "digi.pt", "edp": "edp.pt", "endesa": "endesa.pt", "goldenergy": "goldenergy.pt", "iberdrola": "iberdrola.pt", "ikea": "ikea.com", "leroy": "leroymerlin.pt", "aki ": "aki.pt", "bricomarche": "bricomarche.pt", "worten": "worten.pt", "fnac": "fnac.pt", "zara": "zara.com", "primark": "primark.com", "h&m": "hm.com", "pull&bear": "pullandbear.com", "bershka": "bershka.com", "mango": "mango.com", "massimo dutti": "massimodutti.com", "decathlon": "decathlon.pt", "sport zone": "sportzone.pt", "wells": "wells.pt", "unilabs": "unilabs.pt", " cuf ": "cuf.pt", "lusiadas": "lusiadas.pt", "prenatal": "prenatal.pt", "chicco": "chicco.pt", "zippy": "zippykidstore.com", "mothercare": "mothercare.pt", "okaidi": "okaidi.pt", "dodot": "dodot.pt", "netflix": "netflix.com", "spotify": "spotify.com", "disney": "disneyplus.com", "hbo": "hbomax.com", "apple.com": "apple.com", "icloud": "apple.com", "youtube": "youtube.com", "google": "google.com", "amazon": "amazon.es", "prime video": "primevideo.com", "chatgpt": "openai.com", "openai": "openai.com", "anthropic": "anthropic.com", "claude.ai": "anthropic.com", "ryanair": "ryanair.com", "easyjet": "easyjet.com", " tap ": "flytap.com", "booking": "booking.com", "airbnb": "airbnb.com", "steam": "steampowered.com", "playstation": "playstation.com", "abanca": "abanca.pt", "mb way": "mbway.pt", "bosch": "bosch.com", "gertal": "gertal.pt", "vencimento": "activobank.pt", "trf ": "activobank.pt", "lev atm": "activobank.pt"};
-const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:'',by:(()=>{try{return localStorage.getItem('fin2.by')||'tipo'}catch(e){return 'tipo'}})(),per:'mes',open:new Set()};
+const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:'',by:(()=>{try{return localStorage.getItem('fin2.by')||'tipo'}catch(e){return 'tipo'}})(),per:'mes',open:new Set(),ha:(()=>{try{return localStorage.getItem('fin2.ha')||''}catch(e){return ''}})()};
 let ready=false,syncState='ok';
 
 /* ---------- armazenamento: o teu Supabase (UE) + cópia local para funcionar offline ---------- */
@@ -324,7 +324,7 @@ function posVal(a){return Math.round((a.positions||[]).reduce((s,x)=>s+x.units*x
 function accBal(a){if(a.type==='invest'&&a.positions&&a.positions.length)return posVal(a);let v=a.anchor?a.anchor.v:0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&(!a.anchor||t.d>a.anchor.d))v+=t.a;return Math.round(v*100)/100}
 const accHasTx=id=>Object.values(S.months).some(m=>m.some(t=>(t.acc||'pessoal')===id));
 const cat=id=>S.set.cats.find(c=>c.id===id)||{id:'',name:'Sem categoria',color:'#bdbdb6',kind:'exp',budget:0};
-function totals(ym){const it=(S.months[ym]||[]).filter(t=>accOf(t).budget);let spent=0,inc=0;const by={};for(const t of it){const c=cat(t.c);if(c.kind==='exp'){spent-=t.a;by[c.id]=(by[c.id]||0)-t.a}else if(c.kind==='inc')inc+=t.a}return{spent,inc,by}}
+function totals(ym){const it=(S.months[ym]||[]).filter(t=>accOf(t).budget&&(!S.ha||(t.acc||'pessoal')===S.ha));let spent=0,inc=0;const by={};for(const t of it){const c=cat(t.c);if(c.kind==='exp'){spent-=t.a;by[c.id]=(by[c.id]||0)-t.a}else if(c.kind==='inc')inc+=t.a}return{spent,inc,by}}
 function ensureMonth(ym){if(!S.set.months.includes(ym)){S.set.months.push(ym);S.set.months.sort()}}
 function putTx(t){const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);ensureMonth(ym);save('m-'+ym)}
 function findTx(id){for(const ym in S.months){const i=S.months[ym].findIndex(t=>t.id===id);if(i>=0)return{ym,i,t:S.months[ym][i]}}return null}
@@ -533,30 +533,31 @@ function breakdown(m,y){
   for(const ym of months){const T=totals(ym);tot+=T.spent;for(const id in T.by)by[id]=(by[id]||0)+T.by[id]}
   const exp=S.set.cats.filter(c=>c.kind==='exp');
   const row=(attr,name,color,sp,bud,sub)=>{const o=bud>0&&sp>bud,w=bud>0?Math.min(sp/bud,1):(tot>0?sp/tot:0);return `<button class="row" ${attr}${sub?' style="padding-left:22px"':''}><span class="nm"><span class="dot" style="background:${color}"></span>${sub?'<span class="note" style="color:inherit">':'<b style="font-weight:600">'}${esc(name)}${sub?'</span>':'</b>'}</span><span class="amt ${o?'over':''}">${eur(sp)}${bud>0?` <span class="note">/ ${eur(bud)}</span>`:''}${tot>0&&!sub?` <span class="note">· ${Math.round(sp/tot*100)}%</span>`:''}</span><span class="meter"><i style="width:${(Math.max(w,0)*100).toFixed(1)}%;background:${o?'var(--bad)':color}"></i></span></button>`};
-  const crow=(c,sub)=>row(`data-fc="${esc(c.id)}"`,c.name,hex(c.color),by[c.id]||0,c.budget*k,sub);
+  const kb=S.ha?0:k,crow=(c,sub)=>row(`data-fc="${esc(c.id)}"`,c.name,hex(c.color),by[c.id]||0,c.budget*kb,sub);
   if(!exp.some(c=>(by[c.id]||0)!==0||c.budget>0))return `<p class="empty">Sem despesas ${yr?'em '+y:'em '+MES[m-1]}. Toca em <b>+</b> para registar a primeira, ou importa o extrato em Ajustes.</p>`;
   if(S.by==='cat')return exp.filter(c=>(by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(by[b.id]||0)-(by[a.id]||0)||b.budget-a.budget).map(c=>crow(c)).join('');
   const groups={};for(const c of exp){(groups[c.group]=groups[c.group]||[]).push(c)}
-  return Object.entries(groups).map(([g,cs])=>({g,cs,sp:cs.reduce((s,c)=>s+(by[c.id]||0),0),bud:cs.reduce((s,c)=>s+c.budget,0)*k})).filter(x=>x.sp!==0||x.bud>0).sort((a,b)=>b.sp-a.sp||b.bud-a.bud)
+  return Object.entries(groups).map(([g,cs])=>({g,cs,sp:cs.reduce((s,c)=>s+(by[c.id]||0),0),bud:cs.reduce((s,c)=>s+c.budget,0)*kb})).filter(x=>x.sp!==0||x.bud>0).sort((a,b)=>b.sp-a.sp||b.bud-a.bud)
     .map(x=>{const open=S.open.has(x.g),cs=x.cs.filter(c=>(by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(by[b.id]||0)-(by[a.id]||0));
       return row(`data-grp="${esc(x.g)}" aria-expanded="${open}"`,(cs.length>1?(open?'▾ ':'▸ '):'')+x.g,hex(x.cs[0].color),x.sp,x.bud)+(open&&cs.length>1?cs.map(c=>crow(c,true)).join(''):'')}).join('');
 }
 function vHome(){
-  const T=totals(S.cur),exp=S.set.cats.filter(c=>c.kind==='exp');
-  const bud=exp.reduce((s,c)=>s+c.budget,0),isNow=S.cur===TODAY().slice(0,7);
+  if(S.ha&&!S.set.accounts.some(a=>a.id===S.ha&&a.budget))S.ha='';
+  const T=totals(S.cur),exp=S.set.cats.filter(c=>c.kind==='exp'),BA=S.set.accounts.filter(a=>a.budget);
+  const bud=S.ha?0:exp.reduce((s,c)=>s+c.budget,0),isNow=S.cur===TODAY().slice(0,7);
   const[y,m]=S.cur.split('-').map(Number),dim=new Date(y,m,0).getDate(),dleft=isNow?dim-new Date().getDate()+1:0;
   const scale=Math.max(T.spent,bud,1);
   const segs=exp.filter(c=>(T.by[c.id]||0)>0).sort((a,b)=>T.by[b.id]-T.by[a.id]);
   let line;
-  if(bud>0){const rest=bud-T.spent;line=rest>=0?`Restam <b>${eur(rest)}</b>`+(isNow&&dleft>0?` · ${eur(rest/dleft)} por dia até ao fim do mês`:''):`<b class="over">${eur(-rest)} acima</b> do orçamento`}
-  else line='Define limites por categoria em Ajustes para veres quanto te resta.';
+  if(bud>0){const lim=exp.filter(c=>c.budget>0),sb=lim.reduce((x,c)=>x+(T.by[c.id]||0),0),part=lim.length<exp.length?' nas categorias com limite':'',rest=bud-sb;line=rest>=0?`Restam <b>${eur(rest)}</b>${part}`+(isNow&&dleft>0?` · ${eur(rest/dleft)} por dia até ao fim do mês`:''):`<b class="over">${eur(-rest)} acima</b> do orçamento${part}`}
+  else line=S.ha?'O orçamento é para o total das contas: escolhe “Todas” para o comparar.':'Define limites por categoria em Ajustes para veres quanto te resta.';
   const prev=totals(shiftYm(S.cur,-1)).spent,delta=prev>0?(T.spent-prev)/prev*100:null,bal=T.inc-T.spent;
   const rows=exp.filter(c=>(T.by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(T.by[b.id]||0)-(T.by[a.id]||0)||b.budget-a.budget);
   const m6=[...Array(6)].map((_,i)=>shiftYm(S.cur,i-5)),vals=m6.map(k=>Math.max(totals(k).spent,0)),mx=Math.max(...vals,1);
-  const recent=(S.months[S.cur]||[]).slice().sort((a,b)=>b.d.localeCompare(a.d)).slice(0,5);
-  return `<section class="hero" aria-label="Resumo do mês">
-    <div class="lbl">Gasto em ${MES[m-1]}</div><div class="big">${eur(T.spent)}</div>
-    <div class="lbl">${bud>0?'de '+eur(bud)+' orçamentados':'sem orçamento definido'}</div>
+  const recent=(S.months[S.cur]||[]).filter(t=>!S.ha||(t.acc||'pessoal')===S.ha).slice().sort((a,b)=>b.d.localeCompare(a.d)).slice(0,5);
+  return `${BA.length>1?`<div class="chips" style="margin:-4px 0 12px">${[['','Todas as contas'],...BA.map(a=>[a.id,a.name])].map(([id,n])=>`<button type="button" class="chip" data-ha="${esc(id)}" aria-pressed="${S.ha===id}">${esc(n)}</button>`).join('')}</div>`:''}<section class="hero" aria-label="Resumo do mês">
+    <div class="lbl">Gasto em ${MES[m-1]}${S.ha?' · '+esc(acc(S.ha).name):''}</div><div class="big">${eur(T.spent)}</div>
+    <div class="lbl">${bud>0?'de '+eur(bud)+' orçamentados':(S.ha?'só esta conta':'sem orçamento definido')}</div>
     <div class="barw"><div class="sbar">${segs.map(c=>`<i style="width:${(T.by[c.id]/scale*100).toFixed(2)}%;background:${hex(c.color)}" title="${esc(c.name)}"></i>`).join('')}</div>${bud>0?`<span class="mark" style="left:calc(${(bud/scale*100).toFixed(2)}% - 1.5px)" title="Orçamento"></span>`:''}</div>
     <div class="sub">${line}</div></section>
   <div class="kpis"><div class="kpi"><span>Receitas</span><b class="pos">${eur(T.inc)}</b></div><div class="kpi"><span>Saldo do mês</span><b class="${bal<0?'over':''}">${eur(bal)}</b></div><div class="kpi"><span>vs. mês anterior</span><b>${delta==null?'—':(delta>0?'+':'')+Math.round(delta)+'%'}</b></div></div>
@@ -838,10 +839,11 @@ $('#nm').onclick=()=>{S.cur=shiftYm(S.cur,1);render()};
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(d.ha!==undefined){S.ha=d.ha;try{localStorage.setItem('fin2.ha',d.ha)}catch(err){}render();return}
   if(d.vby){S.by=d.vby;try{localStorage.setItem('fin2.by',d.vby)}catch(err){}render();return}
   if(d.vper){S.per=d.vper;render();return}
-  if(d.grp!==undefined){const g=S.set.cats.filter(c=>c.kind==='exp'&&c.group===d.grp);if(g.length===1){S.fc=g[0].id;S.q='';location.hash='movimentos';return}S.open.has(d.grp)?S.open.delete(d.grp):S.open.add(d.grp);render();return}
+  if(d.grp!==undefined){const g=S.set.cats.filter(c=>c.kind==='exp'&&c.group===d.grp);if(g.length===1){S.fc=g[0].id;S.q='';S.fa=S.ha||'';location.hash='movimentos';return}S.open.has(d.grp)?S.open.delete(d.grp):S.open.add(d.grp);render();return}
   if(d.pn){const a=S.set.accounts.find(x=>x.id===d.pn);if(a)posForm(a)}
   else if(d.pq){const a=S.set.accounts.find(x=>x.id===d.pq);if(a)quoteForm(a)}
   else if(d.pe){const[ai,pi]=d.pe.split('|');const a=S.set.accounts.find(x=>x.id===ai);const x=a&&a.positions.find(k=>k.id===pi);if(x)posForm(a,x)}
@@ -851,7 +853,7 @@ main.addEventListener('click',e=>{
   else if(d.ae){const a=S.set.accounts.find(x=>x.id===d.ae);if(a)accForm(a)}
   else if(b.id==='nacc')accForm();
   else if(d.tx){const f=findTx(d.tx);if(f)txForm(f.t)}
-  else if(d.fc!==undefined){S.fc=d.fc;S.q='';if(location.hash!=='#movimentos')location.hash='movimentos';else render()}
+  else if(d.fc!==undefined){S.fc=d.fc;S.q='';S.fa=S.ha||'';if(location.hash!=='#movimentos')location.hash='movimentos';else render()}
   else if(d.ga){const g=S.set.goals.find(x=>x.id===d.ga);if(g)contrib(g)}
   else if(d.ge){const g=S.set.goals.find(x=>x.id===d.ge);if(g)goalForm(g)}
   else if(d.gs)goalForm(null,d.gs);
