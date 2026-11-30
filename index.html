@@ -103,6 +103,7 @@ label.f{display:block;font-size:13px;color:var(--mute);margin:14px 0 6px}
 .amtin{font-family:'Space Grotesk',Inter,sans-serif;font-size:48px;font-weight:600;text-align:center;border:0;border-radius:0;padding:4px 0;background:none;letter-spacing:-.02em}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{min-height:40px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:14px}
+.dup-bg{z-index:15;align-items:center;padding:16px}.dupbox{background:var(--card);color:var(--ink);border-radius:22px;padding:20px;width:100%;max-width:440px;max-height:85vh;overflow:auto}.dupbox .tx{pointer-events:none;border:0!important;padding-bottom:0}.dupact{display:grid;gap:8px;margin-top:14px}.dupact .btn{width:100%}
 .ab2{display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:14px;padding-left:8px;padding-right:8px}
 .ci{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;flex:none;font-size:11px;font-weight:700;color:#14161a;margin-left:-6px}.ci svg{width:15px;height:15px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
@@ -611,6 +612,24 @@ const txRow=t=>{const c=cat(t.c);return `<button class="tx" data-tx="${esc(t.id)
 
 /* ---------- análises ---------- */
 const mkey=n=>ruleKey(n).replace(/\b(pt|lda|sa|unipessoal)\b/g,' ').replace(/\s+/g,' ').trim();
+const DUP_STOP=new Set(['compra','compras','pagamento','pag','bxval','trf','transf','transferencia','cred','contactless','mbway','para','de','do','da','dos','das','com','loja','online','maquina','cafe','pt','lda']);
+const mWords=n=>mkey(n).split(' ').filter(w=>w.length>=4&&!DUP_STOP.has(w));
+function sameMerchant(a,b){const ka=mkey(a),kb=mkey(b);if(!ka||!kb)return false;if(ka===kb||ka.includes(kb)||kb.includes(ka))return true;const la=logoFor(a);if(la&&la===logoFor(b))return true;const wb=new Set(mWords(b));return mWords(a).some(w=>wb.has(w))}
+function findDups(nt){const t0=Date.parse(nt.d),eu=Math.trunc(Math.abs(nt.a)),out=[];
+  for(const ym in S.months)for(const t of S.months[ym]){if(t.id===nt.id||Math.sign(t.a)!==Math.sign(nt.a)||Math.trunc(Math.abs(t.a))!==eu)continue;
+    if(Math.abs(Date.parse(t.d)-t0)/864e5>4)continue;if(nt.n||t.n?sameMerchant(nt.n,t.n):t.c===nt.c)out.push(t)}
+  return out.sort((x,y)=>Math.abs(Date.parse(x.d)-t0)-Math.abs(Date.parse(y.d)-t0)).slice(0,4)}
+function dupDialog(nt,list,onSave,onDrop,onEdit){
+  const row=t=>{const h=txRow(t).replace('<button class="tx" data-tx=','<div class="tx" data-dx=').replace(/<\/button>$/,'</div>'),an=acc(t.acc||'pessoal').name;return h+`<p class="note" style="margin:-4px 0 6px 50px">${h.includes(' · '+esc(an))?'':esc(an)+' · '}${t===nt?'novo registo':t.src==='manual'?'registado à mão':'do extrato'}</p>`};
+  document.querySelectorAll('.toast').forEach(x=>x.remove());
+  const bg=document.createElement('div');bg.className='sheet-bg dup-bg';bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');bg.setAttribute('aria-labelledby','dupt');
+  bg.innerHTML=`<div class="dupbox"><h2 id="dupt" style="margin:0 0 4px">Possível duplicado</h2><p class="note" style="margin:0 0 12px">Já ${list.length>1?'existem movimentos parecidos':'existe um movimento parecido'} no mesmo comerciante, com o mesmo valor em euros e até 4 dias de diferença.</p>
+  <div class="day" style="margin:0">Novo</div>${row(nt)}<div class="day" style="margin:6px 0 0">Já registado${list.length>1?'s':''}</div>${list.map(row).join('')}
+  <div class="dupact"><button class="btn y" data-dk="save">Guardar na mesma</button><button class="btn g" data-dk="edit">Editar o novo</button><button class="btn d" data-dk="drop">Não guardar</button></div></div>`;
+  document.body.appendChild(bg);bg.querySelector('[data-dk="edit"]').focus();
+  const done=f=>{bg.remove();document.removeEventListener('keydown',kd);f()},kd=e=>{if(e.key==='Escape')done(onEdit)};document.addEventListener('keydown',kd);
+  bg.addEventListener('click',e=>{if(e.target===bg)return done(onEdit);const k=e.target.closest('[data-dk]');if(!k)return;e.stopPropagation();done(k.dataset.dk==='save'?onSave:k.dataset.dk==='drop'?onDrop:onEdit)});
+}
 const inScope=t=>accOf(t).budget&&(!S.ha||(t.acc||'pessoal')===S.ha);
 const isSpend=t=>cat(t.c).kind==='exp';
 const dimOf=ym=>{const[y,m]=ym.split('-').map(Number);return new Date(y,m,0).getDate()};
@@ -941,11 +960,13 @@ function txForm(t0,acc0){
     paint();
     el.addEventListener('click',e=>{const ax=e.target.closest('[data-ac]');if(ax){ac=ax.dataset.ac;if(acc(ac).budget&&c==='transf'&&!ed)c='';paint();return}const s=e.target.closest('[data-s]');if(s){sign=+s.dataset.s;if(!picked){const g=autoCat(fn.value,sign);if(g)c=g}paint();return}const ch=e.target.closest('[data-c]');if(ch){c=ch.dataset.c;picked=true;paint()}});
     fn.addEventListener('input',()=>{if(picked)return;const g=autoCat(fn.value,sign);if(g&&g!==c){c=g;paint()}});
+    let dupOk=false;
     el.querySelector('#fok').onclick=()=>{
       const v=parseNum(el.querySelector('#fa').value),d=parseDate(el.querySelector('#fd').value);
       if(!(Math.abs(v)>0)){el.querySelector('#ferr').textContent='Escreve um valor, por exemplo 12,50.';return}
       if(!d){el.querySelector('#ferr').textContent='Escolhe uma data.';return}
       const nt={...t,a:Math.round(Math.abs(v)*100)/100*sign,c:c||'',n:fn.value.trim().slice(0,140),d,acc:ac,note:el.querySelector('#fnote').value.trim().slice(0,140)};S.lastAcc=ac;
+      if(!ed&&!dupOk){const dl=findDups(nt);if(dl.length){dupDialog(nt,dl,()=>{dupOk=true;el.querySelector('#fok').click()},()=>{closeSheet();render();toast('Movimento não guardado')},()=>{const f=el.querySelector('#fa');if(f)f.focus()});return}}
       if(ed){const old=removeTx(t.id);if(old&&old.src==='csv'&&old.c!==nt.c&&nt.c){const k=ruleKey(old.n);if(k.length>2){S.set.rules[k]=nt.c;save('settings')}}}
       const w=el.querySelector('#fw').value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/.*$/,''),rk=ruleKey(nt.n);
       if(rk.length>2&&w!==logoFor(nt.n)){if(/^[a-z0-9.-]+\.[a-z]{2,}$/.test(w)){S.set.logos[rk]=w;save('settings')}else if(!w&&S.set.logos[rk]){delete S.set.logos[rk];save('settings')}}
