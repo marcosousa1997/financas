@@ -103,6 +103,8 @@ label.f{display:block;font-size:13px;color:var(--mute);margin:14px 0 6px}
 .amtin{font-family:'Space Grotesk',Inter,sans-serif;font-size:48px;font-weight:600;text-align:center;border:0;border-radius:0;padding:4px 0;background:none;letter-spacing:-.02em}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{min-height:40px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:14px}
+.ab2{display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:14px;padding-left:8px;padding-right:8px}
+.ci{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;flex:none;font-size:11px;font-weight:700;color:#14161a;margin-left:-6px}.ci svg{width:15px;height:15px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--plane);border-radius:12px;padding:3px}
 .seg.s3{grid-template-columns:1fr 1fr 1fr}
@@ -595,7 +597,9 @@ function openSheet(html,mount){
   const f=bg.querySelector('[autofocus]');if(f)setTimeout(()=>f.focus(),60);
 }
 function logoFor(n){const s=norm(n),k=ruleKey(n);if(k&&S.set.logos[k])return S.set.logos[k];for(const key in S.set.logos)if(key.length>2&&s.includes(key))return S.set.logos[key];for(const w in LOGO_KW)if(s.includes(w))return LOGO_KW[w];return ''}
-const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${esc(c.name.slice(0,1))}${d?`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
+const CAT_IC={"casa": "<path d=\"M3 11l9-7 9 7\"/><path d=\"M5 10v10h14V10\"/><path d=\"M10 20v-6h4v6\"/>", "super": "<path d=\"M3 4h2l2.4 11h11.2L21 8H6.2\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "rest": "<path d=\"M5 3v8a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M7 13v8\"/><path d=\"M17 21V3c-2 0-3 2-3 6v4h3\"/>", "carro": "<path d=\"M5 16V11l2-5h10l2 5v5\"/><path d=\"M3 16h18v3H3z\"/><circle cx=\"7.5\" cy=\"13\" r=\"1\"/><circle cx=\"16.5\" cy=\"13\" r=\"1\"/>", "bebe": "<circle cx=\"12\" cy=\"9\" r=\"5\"/><path d=\"M10 8h.01M14 8h.01M10.5 11a2 2 0 0 0 3 0\"/><path d=\"M7 21a5 5 0 0 1 10 0\"/>", "saude": "<path d=\"M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z\"/><path d=\"M12 9v5M9.5 11.5h5\"/>", "subs": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/><path d=\"M20 12a8 8 0 0 1-14 5.3L4 15\"/><path d=\"M4 20v-5h5\"/>", "lazer": "<path d=\"M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2z\"/><path d=\"M12 9l1 2 2 .3-1.5 1.4.4 2.1L12 14l-1.9.8.4-2.1L9 11.3l2-.3z\"/>", "roupa": "<path d=\"M8 3l4 3 4-3 5 4-3 3v11H6V10L3 7z\"/>", "desporto": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7l4 3-1.5 5h-5L8 10z\"/>", "credito": "<rect x=\"3\" y=\"6\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M3 10h18M7 15h4\"/>", "levant": "<rect x=\"3\" y=\"7\" width=\"18\" height=\"10\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/><path d=\"M6 10v4M18 10v4\"/>", "compras": "<path d=\"M5 8h14l-1 12H6z\"/><path d=\"M9 8V6a3 3 0 0 1 6 0v2\"/>", "outros": "<circle cx=\"6\" cy=\"12\" r=\"1.5\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\"/><circle cx=\"18\" cy=\"12\" r=\"1.5\"/>", "salario": "<rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M8 7V5h8v2M12 11v5M9.5 13.5L12 16l2.5-2.5\"/>", "outros-r": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 8v8M8 12h8\"/>", "transf": "<path d=\"M4 8h14l-3-3M20 16H6l3 3\"/>"};
+const catSvg=c=>CAT_IC[c.id]?`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#14161a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAT_IC[c.id]}</svg>`:esc(c.name.slice(0,1));
+const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}${d?`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
 const txRow=t=>{const c=cat(t.c);return `<button class="tx" data-tx="${esc(t.id)}">${icon(c,t.n)}<span class="t"><b>${esc(t.n||c.name)}</b><span>${t.note?'<i style="font-style:normal;color:var(--ink)">'+esc(t.note)+'</i> · ':''}${esc(c.name)} · ${fmtD(t.d)}${(t.acc||'pessoal')!=='pessoal'?' · '+esc(accOf(t).name):''}</span></span><span class="amt ${t.a>0?'pos':''}">${t.a>0?'+':''}${eur(t.a)}</span></button>`};
 
 /* ---------- análises ---------- */
@@ -699,8 +703,8 @@ function breakdown(m,y){
   const yr=S.per==='ano',months=yr?Array.from({length:m},(_,i)=>y+'-'+pad(i+1)):[S.cur],k=months.length,by={};let tot=0;
   for(const ym of months){const T=totals(ym);tot+=T.spent;for(const id in T.by)by[id]=(by[id]||0)+T.by[id]}
   const exp=S.set.cats.filter(c=>c.kind==='exp');
-  const row=(attr,name,color,sp,bud,sub)=>{const o=bud>0&&sp>bud,w=bud>0?Math.min(sp/bud,1):(tot>0?sp/tot:0);return `<button class="row" ${attr}${sub?' style="padding-left:22px"':''}><span class="nm"><span class="dot" style="background:${color}"></span>${sub?'<span class="note" style="color:inherit">':'<b style="font-weight:600">'}${esc(name)}${sub?'</span>':'</b>'}</span><span class="amt ${o?'over':''}">${eur(sp)}${bud>0?` <span class="note">/ ${eur(bud)}</span>`:''}${tot>0&&!sub?` <span class="note">· ${Math.round(sp/tot*100)}%</span>`:''}</span><span class="meter"><i style="width:${(Math.max(w,0)*100).toFixed(1)}%;background:${o?'var(--bad)':color}"></i></span></button>`};
-  const kb=S.ha?0:k,crow=(c,sub)=>row(`data-fc="${esc(c.id)}"`,c.name,hex(c.color),by[c.id]||0,c.budget*kb,sub);
+  const row=(attr,name,color,sp,bud,sub,cc)=>{const o=bud>0&&sp>bud,w=bud>0?Math.min(sp/bud,1):(tot>0?sp/tot:0);return `<button class="row" ${attr}${sub?' style="padding-left:22px"':''}><span class="nm">${cc&&sub!==true?`<span class="ci" style="background:${color};margin-left:0;margin-right:8px">${catSvg(cc)}</span>`:`<span class="dot" style="background:${color}"></span>`}${sub?'<span class="note" style="color:inherit">':'<b style="font-weight:600">'}${esc(name)}${sub?'</span>':'</b>'}</span><span class="amt ${o?'over':''}">${eur(sp)}${bud>0?` <span class="note">/ ${eur(bud)}</span>`:''}${tot>0&&!sub?` <span class="note">· ${Math.round(sp/tot*100)}%</span>`:''}</span><span class="meter"><i style="width:${(Math.max(w,0)*100).toFixed(1)}%;background:${o?'var(--bad)':color}"></i></span></button>`};
+  const kb=S.ha?0:k,crow=(c,sub)=>row(`data-fc="${esc(c.id)}"`,c.name,hex(c.color),by[c.id]||0,c.budget*kb,sub,c);
   if(!exp.some(c=>(by[c.id]||0)!==0||c.budget>0))return `<p class="empty">Sem despesas ${yr?'em '+y:'em '+MES[m-1]}. Toca em <b>+</b> para registar a primeira, ou importa o extrato em Ajustes.</p>`;
   if(S.by==='cat')return exp.filter(c=>(by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(by[b.id]||0)-(by[a.id]||0)||b.budget-a.budget).map(c=>crow(c)).join('');
   const groups={};for(const c of exp){(groups[c.group]=groups[c.group]||[]).push(c)}
@@ -779,6 +783,8 @@ function vAccounts(){
   <div class="actions" style="margin-top:12px"><button class="btn g" id="nacc">Nova conta</button></div>
   <h2>Objetivos de poupança</h2>${vGoals()}`;
 }
+const bic=d=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-right:6px;flex:none">${d}</svg>`;
+const BIC={"am": "<path d=\"M12 5v14M5 12h14\"/>", "ab": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/><path d=\"M20 12a8 8 0 0 1-14 5.3L4 15\"/><path d=\"M4 20v-5h5\"/>", "fa2": "<path d=\"M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01\"/>", "ae": "<path d=\"M4 20h4L19 9l-4-4L4 16z\"/><path d=\"M13 7l4 4\"/>", "pn": "<path d=\"M12 5v14M5 12h14\"/>", "pq": "<path d=\"M4 12a8 8 0 0 1 14-5.3L20 9\"/><path d=\"M20 4v5h-5\"/>"};
 function accSheet(a){
   const v=accBal(a),i=accInfo(a,v),inv=a.type==='invest',pos=inv&&a.positions.length;
   const mtx=Object.values(S.months).flat().filter(t=>(t.acc||'pessoal')===a.id).sort((x,y)=>y.d.localeCompare(x.d)).slice(0,4);
@@ -786,11 +792,11 @@ function accSheet(a){
   <div class="big" style="margin-top:14px">${eur(v)}</div><p class="note" style="margin:0">${i.line}${i.gain?' · '+i.gain:''}</p>
   ${pos?`<div class="list" style="background:var(--bg);box-shadow:none;margin-top:14px">${a.positions.map(x=>{const val=x.units*x.price,g=(x.price-x.avg)*x.units;return `<button class="row" data-pe="${esc(a.id)}|${esc(x.id)}"><span class="nm"><span><b style="font-weight:500">${esc(x.name)}</b><br><span class="note">${numIn(x.units)} × ${eur3(x.price)}${x.pd?' · '+fmtD(x.pd):''}</span></span></span><span class="amt">${eur(val)}<br><span class="note ${g<0?'over':'pos'}">${x.avg?(g>=0?'+':'')+eur(g):''}</span></span></button>`}).join('')}</div>`:''}
   <div class="grid2" style="gap:8px;margin-top:16px">
-    <button class="btn g" data-am="${esc(a.id)}">${a.budget?'Novo movimento':'Depositar / retirar'}</button>
-    ${inv?`<button class="btn g" data-pn="${esc(a.id)}">Nova posição</button>`:''}
-    ${pos?`<button class="btn g" data-pq="${esc(a.id)}">Atualizar cotações</button>`:`<button class="btn g" data-ab="${esc(a.id)}">${inv?'Atualizar valor':'Atualizar saldo'}</button>`}
-    <button class="btn g" data-fa2="${esc(a.id)}">Ver movimentos</button>
-    <button class="btn g" data-ae="${esc(a.id)}">Editar conta</button>
+    <button class="btn g ab2" data-am="${esc(a.id)}">${bic(BIC.am)}${a.budget?'Novo movimento':'Depositar / retirar'}</button>
+    ${inv?`<button class="btn g ab2" data-pn="${esc(a.id)}">${bic(BIC.pn)}Nova posição</button>`:''}
+    ${pos?`<button class="btn g ab2" data-pq="${esc(a.id)}">${bic(BIC.pq)}Atualizar cotações</button>`:`<button class="btn g ab2" data-ab="${esc(a.id)}">${bic(BIC.ab)}${inv?'Atualizar valor':'Atualizar saldo'}</button>`}
+    <button class="btn g ab2" data-fa2="${esc(a.id)}">${bic(BIC.fa2)}Ver movimentos</button>
+    <button class="btn g ab2" data-ae="${esc(a.id)}">${bic(BIC.ae)}Editar conta</button>
   </div>
   ${mtx.length?`<h2 style="margin:20px 0 4px">Últimos movimentos</h2>${mtx.map(txRow).join('')}`:''}`,el=>{
     el.addEventListener('click',e=>{const b=e.target.closest('[data-am],[data-pn],[data-pq],[data-ab],[data-ae],[data-pe],[data-fa2],[data-tx]');if(!b)return;const d=b.dataset;closeSheet();
@@ -882,7 +888,7 @@ function vGoals(){
 }
 function vSet(){
   const exp=S.set.cats.filter(c=>c.kind==='exp'),oth=S.set.cats.filter(c=>c.kind!=='exp'),bud=exp.reduce((s,c)=>s+c.budget,0),rules=Object.entries(S.set.rules);
-  const crow=(c,right)=>`<div class="row"><button class="lk nm" data-ce="${esc(c.id)}"><span class="dot" style="background:${hex(c.color)}"></span>${esc(c.name)}</button>${right}</div>`;
+  const crow=(c,right)=>`<div class="row"><button class="lk nm" data-ce="${esc(c.id)}"><span class="ci" style="background:${hex(c.color)};margin:0 10px 0 0">${catSvg(c)}</span>${esc(c.name)}</button>${right}</div>`;
   const md=(()=>{try{return localStorage.getItem('fin2.mode')||'auto'}catch(e){return 'auto'}})();
   return `<div class="card"><b>Aspeto</b><div class="seg s3" style="margin-top:10px">${[['auto','Automático'],['light','Claro'],['dark','Escuro']].map(([k,l])=>`<button type="button" data-mode="${k}" aria-pressed="${md===k}">${l}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">Automático segue o modo claro ou escuro do iPhone.</p></div>
   <div class="card"><b>Guardado no teu Supabase (Frankfurt)</b><p class="note" style="margin:4px 0 0">Sessão: ${esc(session&&session.user&&session.user.email||'')} · <span id="sync">${esc(syncText())}</span></p><div class="actions"><button class="btn g" id="logout">Terminar sessão</button></div></div>
@@ -923,7 +929,7 @@ function txForm(t0,acc0){
       el.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===sign)));
       const list=S.set.cats.filter(k=>sign<0?k.kind!=='inc':k.kind!=='exp');
       if(!list.some(k=>k.id===c))c=(list.find(k=>k.id===(sign<0?'outros':'outros-r'))||list[0]||{}).id;
-      el.querySelector('#fcs').innerHTML=list.map(k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="dot" style="background:${hex(k.color)}"></span>${esc(k.name)}</button>`).join('');
+      el.querySelector('#fcs').innerHTML=list.map(k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="ci" style="background:${hex(k.color)}">${catSvg(k)}</span>${esc(k.name)}</button>`).join('');
     };
     paint();
     el.addEventListener('click',e=>{const ax=e.target.closest('[data-ac]');if(ax){ac=ax.dataset.ac;if(acc(ac).budget&&c==='transf'&&!ed)c='';paint();return}const s=e.target.closest('[data-s]');if(s){sign=+s.dataset.s;if(!picked){const g=autoCat(fn.value,sign);if(g)c=g}paint();return}const ch=e.target.closest('[data-c]');if(ch){c=ch.dataset.c;picked=true;paint()}});
