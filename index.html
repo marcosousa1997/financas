@@ -176,7 +176,7 @@ const DEF_ACC=[['pessoal','Pessoal','corrente',true],['conjunta','Conjunta','cor
 const ACC_T={corrente:'Conta à ordem',poupanca:'Poupança',invest:'Investimentos'};
 const LOGO_KW={"continente": "continente.pt", "pingo doce": "pingodoce.pt", "lidl": "lidl.pt", "aldi": "aldi.pt", "intermarche": "intermarche.pt", "mercadona": "mercadona.pt", "minipreco": "minipreco.pt", "auchan": "auchan.pt", "spar ": "spar.pt", "mcdonald": "mcdonalds.pt", "burger king": "burgerking.pt", "telepizza": "telepizza.pt", "uber eats": "ubereats.com", "glovo": "glovoapp.com", "bolt": "bolt.eu", "uber": "uber.com", "galp": "galp.com", "repsol": "repsol.pt", "prio ": "prio.pt", "cepsa": "cepsa.pt", " bp ": "bp.com", "viaverde": "viaverde.pt", "via verde": "viaverde.pt", "tesla": "tesla.com", "supercharger": "tesla.com", "ionity": "ionity.eu", "miio": "miio.pt", "emel": "emel.pt", "meo ": "meo.pt", " nos ": "nos.pt", "vodafone": "vodafone.pt", "digi ": "digi.pt", "edp": "edp.pt", "endesa": "endesa.pt", "goldenergy": "goldenergy.pt", "iberdrola": "iberdrola.pt", "ikea": "ikea.com", "leroy": "leroymerlin.pt", "aki ": "aki.pt", "bricomarche": "bricomarche.pt", "worten": "worten.pt", "fnac": "fnac.pt", "zara": "zara.com", "primark": "primark.com", "h&m": "hm.com", "pull&bear": "pullandbear.com", "bershka": "bershka.com", "mango": "mango.com", "massimo dutti": "massimodutti.com", "decathlon": "decathlon.pt", "sport zone": "sportzone.pt", "wells": "wells.pt", "unilabs": "unilabs.pt", " cuf ": "cuf.pt", "lusiadas": "lusiadas.pt", "prenatal": "prenatal.pt", "chicco": "chicco.pt", "zippy": "zippykidstore.com", "mothercare": "mothercare.pt", "okaidi": "okaidi.pt", "dodot": "dodot.pt", "netflix": "netflix.com", "spotify": "spotify.com", "disney": "disneyplus.com", "hbo": "hbomax.com", "apple.com": "apple.com", "icloud": "apple.com", "youtube": "youtube.com", "google": "google.com", "amazon": "amazon.es", "prime video": "primevideo.com", "chatgpt": "openai.com", "openai": "openai.com", "anthropic": "anthropic.com", "claude.ai": "anthropic.com", "ryanair": "ryanair.com", "easyjet": "easyjet.com", " tap ": "flytap.com", "booking": "booking.com", "airbnb": "airbnb.com", "steam": "steampowered.com", "playstation": "playstation.com", "abanca": "abanca.pt", "mb way": "mbway.pt", "bosch": "bosch.com", "gertal": "gertal.pt", "vencimento": "activobank.pt", "trf ": "activobank.pt", "lev atm": "activobank.pt"};
 const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:'',by:(()=>{try{return localStorage.getItem('fin2.by')||'tipo'}catch(e){return 'tipo'}})(),per:'mes',open:new Set(),ha:(()=>{try{return localStorage.getItem('fin2.ha')||''}catch(e){return ''}})()};
-let ready=false,syncState='ok';
+let ready=false,syncState='ok',lastErr='';
 
 /* ---------- armazenamento: o teu Supabase (UE) + cópia local para funcionar offline ---------- */
 const SB_URL='https://vafkqanziaqbytapmzni.supabase.co';
@@ -202,7 +202,7 @@ function save(k){
   persist();updateSync();flushSoon();
 }
 const pending=()=>Object.keys(OB.tx).length+(OB.set?1:0);
-const syncText=()=>{const p=pending();return syncState==='erro'&&p?`Sem ligação: ${p} alteraç${p>1?'ões':'ão'} por enviar (ficam guardadas aqui).`:p?'A sincronizar…':'Tudo sincronizado.'};
+const syncText=()=>{const p=pending();return syncState==='erro'&&p?`${p} alteraç${p>1?'ões':'ão'} por enviar ao servidor (ficam guardadas neste dispositivo)${lastErr?'. Erro: '+lastErr:''}.`:p?'A sincronizar…':'Tudo sincronizado.'};
 function updateSync(){const el=$('#sync');if(el)el.textContent=syncText()}
 let flushing=false,flushT;
 const flushSoon=()=>{clearTimeout(flushT);flushT=setTimeout(flush,400)};
@@ -219,8 +219,8 @@ async function flush(){
     if(snapSet){const{error}=await sb.from('user_settings').upsert({user_id:uid,data:S.set});if(error)throw error}
     for(const id in snap)if(OB.tx[id]&&OB.tx[id].g===snap[id].g)delete OB.tx[id];
     if(snapSet&&OB.set===snapSet)OB.set=0;
-    syncState='ok';
-  }catch(e){syncState='erro';console.warn('sync',e)}
+    syncState='ok';lastErr='';
+  }catch(e){syncState='erro';lastErr=String(e&&(e.message||e.code)||e);console.warn('sync',e);if(ready&&S.view==='inicio')render()}
   finally{flushing=false;persist();updateSync();if(syncState==='ok'&&pending())flushSoon()}
 }
 function applyData(set,txs){
@@ -719,7 +719,8 @@ function vHome(){
   const rows=exp.filter(c=>(T.by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(T.by[b.id]||0)-(T.by[a.id]||0)||b.budget-a.budget);
   const m6=[...Array(6)].map((_,i)=>shiftYm(S.cur,i-5)),vals=m6.map(k=>Math.max(totals(k).spent,0)),mx=Math.max(...vals,1);
   const recent=(S.months[S.cur]||[]).filter(t=>!S.ha||(t.acc||'pessoal')===S.ha).slice().sort((a,b)=>b.d.localeCompare(a.d)).slice(0,5);
-  return `${BA.length>1?`<div class="chips" style="margin:-4px 0 12px">${[['','Todas as contas'],...BA.map(a=>[a.id,a.name])].map(([id,n])=>`<button type="button" class="chip" data-ha="${esc(id)}" aria-pressed="${S.ha===id}">${esc(n)}</button>`).join('')}</div>`:''}<section class="hero" aria-label="Resumo do mês">
+  const syncWarn=syncState==='erro'&&pending()?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Há ${pending()} ${pending()>1?'alterações que ainda não chegaram':'alteração que ainda não chegou'} ao servidor</b><p class="note" style="margin:4px 0 0">Ficam só neste dispositivo até sincronizarem: não removas a app do ecrã principal. ${/column|account|note/i.test(lastErr)?'A base de dados precisa de ser atualizada (SQL em falta). ':''}${esc(lastErr)}</p></div>`:'';
+  return `${syncWarn}${BA.length>1?`<div class="chips" style="margin:-4px 0 12px">${[['','Todas as contas'],...BA.map(a=>[a.id,a.name])].map(([id,n])=>`<button type="button" class="chip" data-ha="${esc(id)}" aria-pressed="${S.ha===id}">${esc(n)}</button>`).join('')}</div>`:''}<section class="hero" aria-label="Resumo do mês">
     <div class="lbl">Gasto em ${MES[m-1]}${S.ha?' · '+esc(acc(S.ha).name):''}</div><div class="big">${eur(T.spent)}</div>
     <div class="lbl">${bud>0?'de '+eur(bud)+' orçamentados':(S.ha?'só esta conta':'sem orçamento definido')}</div>
     <div class="barw"><div class="sbar">${segs.map(c=>`<i style="width:${(T.by[c.id]/scale*100).toFixed(2)}%;background:${hex(c.color)}" title="${esc(c.name)}"></i>`).join('')}</div>${bud>0?`<span class="mark" style="left:calc(${(bud/scale*100).toFixed(2)}% - 1.5px)" title="Orçamento"></span>`:''}</div>
