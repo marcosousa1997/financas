@@ -1,0 +1,4 @@
+{
+  "_info": "Ativos com cotação automática. 'symbol' = cotação direta (Yahoo Finance). 'proxy' = ETF que segue o mesmo índice; a app ajusta a última cotação conhecida do ativo pela variação do ETF.",
+  "PTBCP5YM0046": { "name": "Certificado BCP S&P 500 Scored & Screened", "proxy": "XZSP.DE", "proxyName": "Xtrackers S&P 500 Scored & Screened UCITS ETF 1C (Xetra, EUR)" }
+}
