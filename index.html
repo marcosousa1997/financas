@@ -875,6 +875,7 @@ function buyForm(a){
   <div id="bnw"${ps.length?' hidden':''}><label class="f" for="bnm">Nome do novo ativo</label><input id="bnm" placeholder="Ex.: Certificado BCP S&amp;P 500"></div>
   <div class="grid2"><div><label class="f" for="bu">Unidades compradas</label><input id="bu" inputmode="decimal" placeholder="7"></div><div><label class="f" for="bt">Total pago (€)</label><input id="bt" inputmode="decimal" placeholder="462,25"></div></div>
   <p class="note" id="bpu" style="margin:4px 0 0">Inclui comissões e impostos: o preço médio fica certo.</p>
+  ${ps.length?'<label class="ck"><input type="checkbox" id="bonly"> As unidades já estão na posição — registar só o pagamento</label>':''}
   <label class="f" for="bd">Data</label><input id="bd" type="date" value="${TODAY()}">
   <label class="f">Pago a partir de</label><div class="chips" id="bfrom">${src.map(k=>`<button type="button" class="chip" data-bf="${esc(k.id)}" aria-pressed="${k.id===from}"><span class="dot" style="background:${ACC_COL[k.type]}"></span>${esc(k.name)}</button>`).join('')}</div>
   <p class="note over" id="berr" role="alert"></p>
@@ -891,12 +892,12 @@ function buyForm(a){
       if(!sel.value&&!g('#bnm').trim()){err.textContent='Dá um nome ao novo ativo.';return}
       if(!from){err.textContent='Escolhe a conta de onde saiu o dinheiro.';return}
       const A=S.set.accounts.find(k=>k.id===a.id);if(!A)return;A.positions=A.positions||[];
-      let x=A.positions.find(k=>k.id===sel.value);
-      if(x){const u0=+x.units||0,c0=u0*(+x.avg||x.price||0);x.units=Math.round((u0+u)*1e6)/1e6;x.avg=Math.round((c0+t)/x.units*1e4)/1e4;if(!(x.price>0))x.price=t/u}
+      let x=A.positions.find(k=>k.id===sel.value);const only=!!(x&&el.querySelector('#bonly')&&el.querySelector('#bonly').checked);
+      if(only){}else if(x){const u0=+x.units||0,c0=u0*(+x.avg||x.price||0);x.units=Math.round((u0+u)*1e6)/1e6;x.avg=Math.round((c0+t)/x.units*1e4)/1e4;if(!(x.price>0))x.price=t/u}
       else{x={id:rid(),name:g('#bnm').trim().slice(0,60),isin:'',units:u,avg:Math.round(t/u*1e4)/1e4,price:Math.round(t/u*1e4)/1e4,pd:d,url:''};A.positions.push(x)}
-      snapInvest(A);save('settings');S.lastAcc=from;
+      if(!only){snapInvest(A);save('settings')}S.lastAcc=from;
       putTx({id:rid(),d,a:-t,c:'transf',n:('Compra '+x.name).slice(0,140),src:'manual',acc:from,note:numIn(u)+' un. '+x.name.slice(0,60)});
-      closeSheet();render();toast('Compra registada: '+numIn(u)+' un. por '+eur(t))};
+      closeSheet();render();toast(only?'Pagamento registado: '+eur(t):'Compra registada: '+numIn(u)+' un. por '+eur(t))};
   });
 }
 function posForm(a,x0){
