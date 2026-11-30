@@ -364,7 +364,7 @@ async function logout(){
   session=null;ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};synced={};S.months={};showLogin('Sessão terminada.');
 }
 function fix(st){
-  const d={v:1,cats:DEF_CATS.map(c=>({...c,group:DEF_GROUP[c.id]||c.name})),goals:[],rules:{},logos:{},recurring:{},notRecurring:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
+  const d={v:1,cats:DEF_CATS.map(c=>({...c,group:DEF_GROUP[c.id]||c.name})),goals:[],rules:{},logos:{},noLogo:{},recurring:{},notRecurring:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
   if(!st||typeof st!=='object')return d;
   return{v:+st.v||1,
     cats:Array.isArray(st.cats)&&st.cats.length?st.cats.map(c=>({id:String(c.id),name:String(c.name||'Categoria').slice(0,40),color:hex(c.color),kind:['exp','inc','x'].includes(c.kind)?c.kind:'exp',budget:Math.max(+c.budget||0,0),group:String(c.group||DEF_GROUP[c.id]||c.name||'Outros').slice(0,40)})):d.cats,
@@ -372,7 +372,7 @@ function fix(st){
     rules:st.rules&&typeof st.rules==='object'&&!Array.isArray(st.rules)?Object.fromEntries(Object.entries(st.rules).map(([k,v])=>[String(k),String(v)])):{},
     months:[],
     recurring:st.recurring&&typeof st.recurring==='object'&&!Array.isArray(st.recurring)?Object.fromEntries(Object.entries(st.recurring).filter(([k,v])=>v&&typeof v==='object').map(([k,v])=>[String(k),{n:String(v.n||k).slice(0,80),amount:Math.abs(+v.amount||0),days:Array.isArray(v.days)?v.days.map(Number).filter(d=>d>=1&&d<=31).slice(0,4):[1],acc:String(v.acc||'pessoal'),c:String(v.c||'')}])):{},
-    notRecurring:st.notRecurring&&typeof st.notRecurring==='object'?Object.fromEntries(Object.keys(st.notRecurring).map(k=>[String(k),1])):{},
+    notRecurring:st.notRecurring&&typeof st.notRecurring==='object'?Object.fromEntries(Object.keys(st.notRecurring).map(k=>[String(k),1])):{},noLogo:st.noLogo&&typeof st.noLogo==='object'?Object.fromEntries(Object.keys(st.noLogo).slice(0,500).map(k=>[String(k),1])):{},
     logos:st.logos&&typeof st.logos==='object'&&!Array.isArray(st.logos)?Object.fromEntries(Object.entries(st.logos).filter(([k,v])=>typeof v==='string'&&/^[a-z0-9.-]+\.[a-z]{2,}$/.test(v)).map(([k,v])=>[String(k),v])):{},
     accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v,...(a.anchor.i?{i:1}:{})}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):'',...(x.ref&&parseDate(x.ref.d)&&+x.ref.p>0?{ref:{d:parseDate(x.ref.d),p:+x.ref.p}}:{}),...(x.auto?{auto:1}:{})})):[]})):d.accounts};
 }
@@ -882,6 +882,29 @@ function balForm(a){
   });
 }
 function snapInvest(a){const d=TODAY();a.history=(a.history||[]).filter(h=>h.d!==d).concat([{d,v:posVal(a)}]).sort((p,q)=>p.d.localeCompare(q.d)).slice(-120)}
+function noLogoList(){const m={};
+  for(const ym in S.months)for(const t of S.months[ym]){if(t.a>=0||!t.n||t.c==='transf'||t.c==='levant')continue;const k=ruleKey(t.n);if(k.length<3||S.set.noLogo[k]||logoFor(t.n))continue;
+    const e=m[k]=m[k]||{k,n:t.n,c:t.c,d:t.d,cnt:0,v:0};e.cnt++;e.v-=t.a;if(t.d>e.d){e.d=t.d;e.n=t.n;e.c=t.c}}
+  return Object.values(m).sort((a,b)=>b.cnt-a.cnt||b.v-a.v)}
+function logoSheet(){
+  const L=noLogoList(),fav=d=>`<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=64" alt="" width="28" height="28" style="border-radius:7px" onerror="this.style.visibility='hidden'">`;
+  openSheet(`<div class="ss"><h2>Logótipos</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
+  <p class="note">Comerciantes sem logótipo, dos mais frequentes para os menos. Escreve o site (ex.: <b>continente.pt</b>) e o logótipo passa a aparecer em todos os movimentos desse comerciante. Se não tiver site, carrega em <b>Sem site</b> para o tirar da lista.</p>
+  ${L.length?`<div class="list" id="ll">${L.map(e=>`<div class="lgr" data-lk="${esc(e.k)}" style="padding:10px 0;border-bottom:1px solid var(--line)">
+    <div style="display:flex;align-items:center;gap:10px">${icon(cat(e.c),'')}<span style="flex:1;min-width:0"><b style="display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.n)}</b><span class="note">${e.cnt}× · ${eur(e.v)}</span></span></div>
+    <div style="display:flex;gap:6px;margin-top:8px"><input data-lw inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="site.pt" aria-label="Site de ${esc(e.n)}" style="flex:1;min-width:0"><button class="btn y" data-lok style="flex:none;padding-left:14px;padding-right:14px">OK</button><button class="btn g" data-lno style="flex:none;padding-left:12px;padding-right:12px">Sem site</button></div>
+    <p class="note over" data-le role="alert" style="margin:4px 0 0"></p></div>`).join('')}</div>`:'<p class="note">Todos os comerciantes já têm logótipo. 🎉</p>'}`,el=>{
+    const done=(r,html)=>{r.innerHTML=html;render()};
+    const ok=r=>{const inp=r.querySelector('[data-lw]'),w=inp.value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/.*$/,''),err=r.querySelector('[data-le]');
+      if(!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(w)){err.textContent='Escreve só o site, por exemplo continente.pt';return}
+      S.set.logos[r.dataset.lk]=w;save('settings');const nm=r.querySelector('b').textContent;
+      done(r,`<div style="display:flex;align-items:center;gap:10px">${fav(w)}<span style="flex:1;min-width:0"><b style="display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</b><span class="note pos">Guardado: ${esc(w)}</span></span></div>`)};
+    el.addEventListener('click',e=>{const r=e.target.closest('[data-lk]');if(!r)return;
+      if(e.target.closest('[data-lok]'))ok(r);
+      else if(e.target.closest('[data-lno]')){S.set.noLogo[r.dataset.lk]=1;save('settings');done(r,`<span class="note">${esc(r.querySelector('b').textContent)} · sem site</span>`)}});
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-lw]')){e.preventDefault();ok(e.target.closest('[data-lk]'))}});
+  });
+}
 function buyForm(a){
   const ps=a.positions||[],src=S.set.accounts.filter(k=>k.type!=='invest'),def=(src.find(k=>k.id===S.lastAcc)||src[0]||{}).id;let from=def;
   openSheet(`<div class="ss"><h2>Registar compra</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
@@ -972,7 +995,8 @@ function vSet(){
   <h2>Rendimentos e outras</h2><div class="list">${oth.map(c=>crow(c,`<span class="note">${c.kind==='inc'?'Receita':'Fora dos totais'}</span>`)).join('')}</div>
   <div class="actions"><button class="btn g" id="ncat">Nova categoria</button></div>
   <h2>Importar extrato do ActivoBank</h2><p class="note">No site do ActivoBank, descarrega o extrato (PDF) ou exporta os movimentos (CSV ou Excel) e escolhe o ficheiro aqui. Os movimentos que já existem são ignorados.</p>
-  <div class="actions"><label class="btn y" for="file">Escolher ficheiro</label></div><input type="file" id="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv" hidden>
+  <div class="actions"><label class="btn y" for="file">Escolher ficheiro</label></div>
+  ${(()=>{const n=noLogoList().length;return `<button class="card row" id="nlogo" style="width:100%;margin-top:18px;text-align:left;font:inherit;color:inherit;border:0;cursor:pointer;display:flex;align-items:center;justify-content:space-between"><span><b>Logótipos dos comerciantes</b><br><span class="note">${n?n+' comerciante'+(n>1?'s':'')+' sem logótipo':'Todos os comerciantes têm logótipo'}</span></span><span aria-hidden="true">›</span></button>`})()}<input type="file" id="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv" hidden>
   <details class="card" style="margin-top:18px"><summary>Regras automáticas (${rules.length})</summary><p class="note">Quando mudas a categoria de um movimento importado, a app aprende e aplica-a nas próximas importações.</p>${rules.length?rules.map(([k,v])=>`<div class="row"><span class="nm">${esc(k)} → ${esc(cat(v).name)}</span><button class="ib" data-rd="${esc(k)}" aria-label="Apagar regra">✕</button></div>`).join(''):'<p class="note">Ainda não há regras.</p>'}</details>
   <h2>Cópia de segurança</h2><p class="note">Copia os dados para uma nota ou email; podes restaurá-los aqui mais tarde.</p><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div>`;
 }
@@ -1126,7 +1150,8 @@ $('#nm').onclick=()=>{S.cur=shiftYm(S.cur,1);render()};
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#nlogo,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(b.id==='nlogo'){logoSheet();return}
   if(d.acc){const a=S.set.accounts.find(x=>x.id===d.acc);if(a)accSheet(a);return}
   if(d.mode){setMode(d.mode);render();return}
   if(d.ha!==undefined){S.ha=d.ha;try{localStorage.setItem('fin2.ha',d.ha)}catch(err){}render();return}
