@@ -925,7 +925,7 @@ function txForm(t0,acc0){
   <label class="f" for="fw">Site do comerciante, para o logótipo (opcional)</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
   ${ed&&ATM(t.n)&&t.a<0&&S.set.accounts.some(a=>a.id==='numerario')?`<div class="card" style="margin-top:14px"><p class="note" style="margin-top:0">${findTx('atm-'+t.id)?'Este levantamento já foi depositado no Numerário.':'Este dinheiro foi para a poupança em numerário?'}</p>${findTx('atm-'+t.id)?'':'<button class="btn g" id="fatm" type="button" style="width:100%">Sim, depositar no Numerário</button>'}</div>`:''}
   <p class="note over" id="ferr" role="alert"></p>
-  <div class="actions">${ed?'<button class="btn d" id="fdel">Apagar</button>':''}<button class="btn y" id="fok">Guardar</button></div>`,el=>{
+  <div class="actions">${ed?'<button class="btn d" id="fdel">Apagar</button><button class="btn g" id="fdup">Duplicar</button>':''}<button class="btn y" id="fok">Guardar</button></div>`,el=>{
     const fatm=el.querySelector('#fatm');if(fatm)fatm.onclick=()=>{const f=findTx(t.id);if(!f)return;f.t.c='transf';save('m-'+f.ym);const m=mirrorATM(f.t);if(m){(S.months[m.d.slice(0,7)]=S.months[m.d.slice(0,7)]||[]).push(m);ensureMonth(m.d.slice(0,7));save('m-'+m.d.slice(0,7))}closeSheet();render();toast('Depositado no Numerário: '+eur(-f.t.a))};
     const fn=el.querySelector('#fn'),frec=el.querySelector('#frec');frec.addEventListener('change',()=>{frec.dataset.touched='1'});fn.addEventListener('input',()=>{if(!frec.dataset.touched)frec.checked=recurring().some(r=>r.key===mkey(fn.value))});
     const paint=()=>{
@@ -954,6 +954,8 @@ function txForm(t0,acc0){
         else if(!on&&(S.set.recurring[rk2]||auto)){delete S.set.recurring[rk2];if(auto)S.set.notRecurring[rk2]=1;save('settings')}}}
       putTx(nt);closeSheet();render();toast(ed?'Movimento atualizado':'Registado: '+eur(nt.a));
     };
+    const dup=el.querySelector('#fdup');
+    if(dup)dup.onclick=()=>{const n={...t0,id:rid(),src:'manual'};putTx(n);closeSheet();render();toast('Duplicado: '+eur(n.a),()=>{removeTx(n.id);render()})};
     const del=el.querySelector('#fdel');
     if(del)del.onclick=()=>{const r=removeTx(t.id);closeSheet();render();if(r)toast('Movimento apagado',()=>{putTx(r);render()})};
   });
