@@ -212,14 +212,17 @@ async function flush(){
   try{
     const snap=JSON.parse(JSON.stringify(OB.tx)),snapSet=OB.set,uid=session.user.id,ups=[],dels=[];
     for(const id in snap){const f=snap[id].op==='up'?findTx(id):null;if(f)ups.push({...txToRow(f.t),user_id:uid});else dels.push(id)}
-    const plain=ups.filter(r=>!('note' in r)),noted=ups.filter(r=>'note' in r);
-    for(let i=0;i<plain.length;i+=500){const{error}=await sb.from('transactions').upsert(plain.slice(i,i+500));if(error)throw error}
-    for(let i=0;i<noted.length;i+=500){const{error}=await sb.from('transactions').upsert(noted.slice(i,i+500));if(error)throw error}
+    // se faltar uma coluna na base de dados (SQL por correr), guarda na mesma sem ela e avisa
+    let missing='';
+    const send=async rows=>{for(let i=0;i<rows.length;i+=500){let part=rows.slice(i,i+500),{error}=await sb.from('transactions').upsert(part);
+      for(const col of ['note','account']){if(error&&new RegExp("'"+col+"' column|column[^a-z]+"+col,'i').test(error.message||'')){missing+=(missing?', ':'')+col;part=part.map(r=>{const c={...r};delete c[col];return c});({error}=await sb.from('transactions').upsert(part))}}
+      if(error)throw error}};
+    await send(ups.filter(r=>!('note' in r)));await send(ups.filter(r=>'note' in r));
     for(let i=0;i<dels.length;i+=200){const{error}=await sb.from('transactions').delete().in('id',dels.slice(i,i+200));if(error)throw error}
     if(snapSet){const{error}=await sb.from('user_settings').upsert({user_id:uid,data:S.set});if(error)throw error}
     for(const id in snap)if(OB.tx[id]&&OB.tx[id].g===snap[id].g)delete OB.tx[id];
     if(snapSet&&OB.set===snapSet)OB.set=0;
-    syncState='ok';lastErr='';
+    syncState='ok';lastErr=missing?'A base de dados não tem a coluna '+missing+': os movimentos foram guardados sem essa informação. Corre o SQL em falta no Supabase.':'';if(missing)syncState='aviso';
   }catch(e){syncState='erro';lastErr=String(e&&(e.message||e.code)||e);console.warn('sync',e);if(ready&&S.view==='inicio')render()}
   finally{flushing=false;persist();updateSync();if(syncState==='ok'&&pending())flushSoon()}
 }
@@ -719,7 +722,7 @@ function vHome(){
   const rows=exp.filter(c=>(T.by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(T.by[b.id]||0)-(T.by[a.id]||0)||b.budget-a.budget);
   const m6=[...Array(6)].map((_,i)=>shiftYm(S.cur,i-5)),vals=m6.map(k=>Math.max(totals(k).spent,0)),mx=Math.max(...vals,1);
   const recent=(S.months[S.cur]||[]).filter(t=>!S.ha||(t.acc||'pessoal')===S.ha).slice().sort((a,b)=>b.d.localeCompare(a.d)).slice(0,5);
-  const syncWarn=syncState==='erro'&&pending()?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Há ${pending()} ${pending()>1?'alterações que ainda não chegaram':'alteração que ainda não chegou'} ao servidor</b><p class="note" style="margin:4px 0 0">Ficam só neste dispositivo até sincronizarem: não removas a app do ecrã principal. ${/column|account|note/i.test(lastErr)?'A base de dados precisa de ser atualizada (SQL em falta). ':''}${esc(lastErr)}</p></div>`:'';
+  const syncWarn=syncState==='aviso'?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Falta atualizar a base de dados</b><p class="note" style="margin:4px 0 0">${esc(lastErr)}</p></div>`:syncState==='erro'&&pending()?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Há ${pending()} ${pending()>1?'alterações que ainda não chegaram':'alteração que ainda não chegou'} ao servidor</b><p class="note" style="margin:4px 0 0">Ficam só neste dispositivo até sincronizarem: não removas a app do ecrã principal. ${/column|account|note/i.test(lastErr)?'A base de dados precisa de ser atualizada (SQL em falta). ':''}${esc(lastErr)}</p></div>`:'';
   return `${syncWarn}${BA.length>1?`<div class="chips" style="margin:-4px 0 12px">${[['','Todas as contas'],...BA.map(a=>[a.id,a.name])].map(([id,n])=>`<button type="button" class="chip" data-ha="${esc(id)}" aria-pressed="${S.ha===id}">${esc(n)}</button>`).join('')}</div>`:''}<section class="hero" aria-label="Resumo do mês">
     <div class="lbl">Gasto em ${MES[m-1]}${S.ha?' · '+esc(acc(S.ha).name):''}</div><div class="big">${eur(T.spent)}</div>
     <div class="lbl">${bud>0?'de '+eur(bud)+' orçamentados':(S.ha?'só esta conta':'sem orçamento definido')}</div>
