@@ -283,6 +283,11 @@ function migrate4(){
   for(const ym in S.months)for(const t of S.months[ym])if(t.src!=='manual'&&(t.c==='outros'||!t.c)){const g=autoCat(t.n,Math.sign(t.a));if(g&&g!==t.c){t.c=g;touched.add(ym)}}
   st.v=4;save('settings');touched.forEach(ym=>save('m-'+ym));
 }
+function migrate6(){
+  const st=S.set;if(st.v>=6)return;
+  for(const a of st.accounts)if(a.anchor&&!a.anchor.i&&!(a.history||[]).some(h=>h.d===a.anchor.d&&Math.abs(h.v-a.anchor.v)<0.005))a.anchor.i=1;
+  st.v=6;save('settings');
+}
 function migrate5(){
   const st=S.set;if(st.v>=5)return;
   if(!st.accounts.some(a=>a.id==='mealheiro'))st.accounts.push({id:'mealheiro',name:'Mealheiro',type:'poupanca',budget:false,number:'',reserved:0,anchor:null,history:[],positions:[]});
@@ -310,7 +315,7 @@ async function pull(){
     const keepLocalSet=(OB.set&&S.set)||(!st.data&&S.set&&ready);
     applyData(keepLocalSet?S.set:(st.data&&st.data.data),merged);
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
-    migrate();migrate3();migrate4();migrate5();syncState='ok';ready=true;persist();route();flush();
+    migrate();migrate3();migrate4();migrate5();migrate6();syncState='ok';ready=true;persist();route();flush();
   }catch(e){
     syncState='erro';console.warn('pull',e);
     if(!ready)showLogin('Não consegui ligar ao servidor. Verifica a internet e tenta de novo.');
@@ -353,7 +358,7 @@ function fix(st){
     recurring:st.recurring&&typeof st.recurring==='object'&&!Array.isArray(st.recurring)?Object.fromEntries(Object.entries(st.recurring).filter(([k,v])=>v&&typeof v==='object').map(([k,v])=>[String(k),{n:String(v.n||k).slice(0,80),amount:Math.abs(+v.amount||0),days:Array.isArray(v.days)?v.days.map(Number).filter(d=>d>=1&&d<=31).slice(0,4):[1],acc:String(v.acc||'pessoal'),c:String(v.c||'')}])):{},
     notRecurring:st.notRecurring&&typeof st.notRecurring==='object'?Object.fromEntries(Object.keys(st.notRecurring).map(k=>[String(k),1])):{},
     logos:st.logos&&typeof st.logos==='object'&&!Array.isArray(st.logos)?Object.fromEntries(Object.entries(st.logos).filter(([k,v])=>typeof v==='string'&&/^[a-z0-9.-]+\.[a-z]{2,}$/.test(v)).map(([k,v])=>[String(k),v])):{},
-    accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):''})):[]})):d.accounts};
+    accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v,...(a.anchor.i?{i:1}:{})}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):''})):[]})):d.accounts};
 }
 function cleanTx(t){if(!t)return null;const d=parseDate(t.d),a=+t.a;if(!d||!isFinite(a))return null;return{id:String(t.id||rid()),d,a,c:String(t.c||''),n:String(t.n||'').slice(0,140),src:['csv','bank'].includes(t.src)?t.src:'manual',acc:String(t.acc||'pessoal'),note:String(t.note||'').slice(0,140)}}
 async function boot(){
@@ -382,7 +387,9 @@ setInterval(()=>{if(pending())flush()},30000);
 const acc=id=>S.set.accounts.find(a=>a.id===id)||S.set.accounts[0]||{id:'pessoal',name:'Pessoal',type:'corrente',budget:true,reserved:0,anchor:null,history:[]};
 const accOf=t=>acc(t.acc||'pessoal');
 function posVal(a){return Math.round((a.positions||[]).reduce((s,x)=>s+x.units*x.price,0)*100)/100}
-function accBal(a){if(a.type==='invest'&&a.positions&&a.positions.length)return posVal(a);let v=a.anchor?a.anchor.v:0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&(!a.anchor||t.d>a.anchor.d))v+=t.a;return Math.round(v*100)/100}
+const isPend=(a,t)=>!!(a.anchor&&a.anchor.i&&t.src==='manual'&&t.d<=a.anchor.d);
+function accPend(a){let n=0,v=0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&isPend(a,t)){n++;v+=t.a}return{n,v:Math.round(v*100)/100}}
+function accBal(a){if(a.type==='invest'&&a.positions&&a.positions.length)return posVal(a);let v=a.anchor?a.anchor.v:0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&(!a.anchor||t.d>a.anchor.d||isPend(a,t)))v+=t.a;return Math.round(v*100)/100}
 const accHasTx=id=>Object.values(S.months).some(m=>m.some(t=>(t.acc||'pessoal')===id));
 const cat=id=>S.set.cats.find(c=>c.id===id)||{id:'',name:'Sem categoria',color:'#bdbdb6',kind:'exp',budget:0};
 function totals(ym){const it=(S.months[ym]||[]).filter(t=>accOf(t).budget&&(!S.ha||(t.acc||'pessoal')===S.ha));let spent=0,inc=0;const by={};for(const t of it){const c=cat(t.c);if(c.kind==='exp'){spent-=t.a;by[c.id]=(by[c.id]||0)-t.a}else if(c.kind==='inc')inc+=t.a}return{spent,inc,by}}
@@ -572,8 +579,8 @@ function importSheet(rows,det,fixed){
         if(A.budget&&nt.c){const k=ruleKey(p.n),g=autoCat(p.n,Math.sign(p.a));if(k.length>2&&g!==nt.c)S.set.rules[k]=nt.c}}
       for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
       S.set.months.sort();if(newest)S.cur=newest.slice(0,7);if(links.length)save('settings');
-      if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<=sec.end)A.anchor={d:sec.end,v:sec.v};save('settings')}
-      if(!fixed&&bal){if(fnum&&!A.number)A.number=fnum;if(!A.anchor||A.anchor.d<=bal.d)A.anchor={d:bal.d,v:bal.v};save('settings')}
+      if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<=sec.end)A.anchor={d:sec.end,v:sec.v,i:1};save('settings')}
+      if(!fixed&&bal){if(fnum&&!A.number)A.number=fnum;if(!A.anchor||A.anchor.d<=bal.d)A.anchor={d:bal.d,v:bal.v,i:1};save('settings')}
       closeSheet();toast(res.length||links.length?`${res.length} novos${links.length?' e '+links.length+' ligados':''} em ${A.name}`:'Saldo de '+A.name+' atualizado');
       if(location.hash!=='#inicio')location.hash='inicio';else render();
     };
@@ -683,7 +690,7 @@ function vAnalises(){
   const heat=`<div class="card w"><h3>Dias de mais gasto</h3><div class="heat">${['S','T','Q','Q','S','S','D'].map(d=>`<div class="h">${d}</div>`).join('')}${'<div style="background:none"></div>'.repeat(first)}${Array.from({length:dim},(_,i)=>{const v=dd[i+1],a=v>0?.15+.85*v/mx:0;return `<div title="${i+1}: ${eur(v)}" style="${a?`background:color-mix(in srgb,#e0a85a ${Math.round(a*100)}%,var(--plane))`:''}"><span>${i+1}</span></div>`}).join('')}</div><p class="note" style="margin:8px 0 0">Mais escuro = mais gasto. Dia mais caro: ${dd.indexOf(Math.max(...dd))>0?dd.indexOf(Math.max(...dd))+' ('+eur(Math.max(...dd))+')':'—'}.</p></div>`;
   // património
   const balAt=(a,date)=>{if(a.type==='invest'&&a.positions&&a.positions.length){const h=(a.history||[]).filter(x=>x.d<=date);return h.length?h[h.length-1].v:null}
-    let v=a.anchor?a.anchor.v:0,any=!!a.anchor;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id){if(a.anchor){if(t.d>a.anchor.d&&t.d<=date)v+=t.a;else if(t.d>date&&t.d<=a.anchor.d)v-=t.a}else if(t.d<=date){v+=t.a;any=true}}return any?v:null};
+    let v=a.anchor?a.anchor.v:0,any=!!a.anchor;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id){if(a.anchor){if(isPend(a,t)){if(date>=a.anchor.d)v+=t.a}else if(t.d>a.anchor.d&&t.d<=date)v+=t.a;else if(t.d>date&&t.d<=a.anchor.d)v-=t.a}else if(t.d<=date){v+=t.a;any=true}}return any?v:null};
   const firstData=[...Object.keys(S.months).filter(k=>S.months[k].length),...S.set.accounts.filter(a=>a.anchor).map(a=>a.anchor.d.slice(0,7))].sort()[0]||S.cur;
   const nw=[...Array(12)].map((_,i)=>shiftYm(S.cur,i-11)).filter(k=>k>=firstData).map(k=>{const end=k+'-'+pad(dimOf(k));let tot=0,has=false;const p={corrente:0,poupanca:0,invest:0};for(const a of S.set.accounts){const v=balAt(a,end);if(v!=null){has=true;p[a.type]+=v;tot+=v}}return{k,tot,p,has}}).filter(x=>x.has);
   const nmx=Math.max(...nw.map(x=>x.tot),1);
@@ -767,7 +774,7 @@ function accInfo(a,v){a.positions=a.positions||[];
   if(a.type==='invest'&&a.positions.length){const cost=a.positions.reduce((s,x)=>s+x.units*x.avg,0),g=v-cost;return{line:a.positions.length+' posiç'+(a.positions.length>1?'ões':'ão'),gain:cost>0?`<span class="${g<0?'over':'pos'}">${g>=0?'+':''}${eur(g)} (${g>=0?'+':''}${(g/cost*100).toFixed(1).replace('.',',')}%)</span>`:''}}
   if(!a.anchor&&!accHasTx(a.id))return{line:'Sem saldo definido',gain:''};
   if(a.type==='invest'){const h=a.history,l=h[h.length-1];return{line:l?'Valor a '+fmtD(l.d):'Pelos movimentos',gain:''}}
-  return{line:(a.number?'…'+esc(a.number.slice(-4))+' · ':'')+(a.anchor?'saldo a '+fmtD(a.anchor.d):'pelos movimentos'),gain:''};
+  return{line:(a.number?'…'+esc(a.number.slice(-4))+' · ':'')+(a.anchor?'saldo a '+fmtD(a.anchor.d):'pelos movimentos')+(()=>{const p=accPend(a);return p.n?' · '+p.n+' pendente'+(p.n>1?'s':'')+' ('+eur(p.v)+')':''})(),gain:''};
 }
 function vAccounts(){
   const A=S.set.accounts,b=A.map(a=>({a,v:accBal(a)}));
