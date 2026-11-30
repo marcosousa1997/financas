@@ -395,14 +395,16 @@ function parseCSV(text){
   if(f||row.length){row.push(f);rows.push(row)}
   return rows.filter(r=>r.some(c=>String(c).trim()));
 }
+const cleanDesc=n=>String(n??'').replace(/\s+/g,' ').trim().replace(/^COMPRA \d{4} /,'').replace(/^PAG BXVAL- \d{4} /,'').replace(/ CONTACTLESS$/,'').trim();
 function detect(rows){
-  let h=-1;const map={d:-1,n:-1,a:-1,deb:-1,cre:-1};
+  let h=-1,num='';const map={d:-1,n:-1,a:-1,deb:-1,cre:-1,s:-1};
+  for(const r of rows.slice(0,12)){const m=r.join(' ').match(/(?:conta|n[úu]mero|n\.º?)\D{0,25}(\d{9,})/i);if(m){num=m[1];break}}
   for(let i=0;i<Math.min(rows.length,40);i++){const r=rows[i].map(norm);if(r.some(c=>/ data/.test(c))&&r.some(c=>/descri|montante|valor|debito|credito|movimento/.test(c))){h=i;break}}
   if(h>=0){
     const r=rows[h].map(norm);const find=(re,not)=>r.findIndex(c=>re.test(c)&&!(not&&not.test(c)));
     map.d=find(/ data (de )?(lanc|mov|oper|transac)/);if(map.d<0)map.d=find(/ data/,/valor/);if(map.d<0)map.d=find(/ data/);
     map.n=find(/descri|detalhe|movimento|observ/);map.deb=find(/debito/);map.cre=find(/credito/);
-    map.a=find(/montante|importancia|valor/,/ data|saldo|debito|credito/);
+    map.a=find(/montante|importancia|valor/,/ data|saldo|debito|credito/);map.s=find(/saldo/);
   }else{
     const sample=rows.slice(0,15),nc=Math.max(...sample.map(r=>r.length));const sc=[];
     for(let i=0;i<nc;i++){let d=0,n=0,len=0;for(const r of sample){const v=r[i];if(parseDate(v))d++;else if(!isNaN(parseNum(v)))n++;else len+=String(v??'').length}sc.push({i,d,n,len})}
@@ -410,7 +412,7 @@ function detect(rows){
     const num=sc.filter(c=>c.i!==map.d&&c.n>=sample.length/2);if(num.length)map.a=num[0].i;
     const txt=sc.filter(c=>c.i!==map.d&&c.i!==map.a).sort((a,b)=>b.len-a.len)[0];if(txt)map.n=txt.i;
   }
-  return{h,map};
+  return{h,map,num};
 }
 function build(rows,h,map,inv){
   const out=[];if(map.d<0)return out;
@@ -418,7 +420,8 @@ function build(rows,h,map,inv){
     if(map.a>=0)a=parseNum(r[map.a]);
     else{const de=map.deb>=0?parseNum(r[map.deb]):NaN,cr=map.cre>=0?parseNum(r[map.cre]):NaN;a=isNaN(de)&&isNaN(cr)?NaN:(isNaN(cr)?0:Math.abs(cr))-(isNaN(de)?0:Math.abs(de))}
     if(isNaN(a)||a===0)continue;if(inv)a=-a;
-    out.push({d,a:Math.round(a*100)/100,n:String(map.n>=0?r[map.n]??'':'').replace(/\s+/g,' ').trim()})}
+    const sv=map.s>=0?parseNum(r[map.s]):NaN;
+    out.push({d,a:Math.round(a*100)/100,n:cleanDesc(map.n>=0?r[map.n]:''),s:isFinite(sv)?Math.round(sv*100)/100:null})}
   return out;
 }
 const key=p=>p.d+'|'+(+p.a).toFixed(2)+'|'+norm(p.n).trim();
@@ -491,14 +494,14 @@ async function importFile(file){
 }
 function importSheet(rows,det,fixed){
   const{h,map}=det;let inv=false,res=[],links=[];
-  let ia=(fixed&&fixed.num&&(S.set.accounts.find(a=>a.number===fixed.num)||{}).id)||'pessoal';
+  const fnum=(fixed&&fixed.num)||det.num||'';let ia=(fnum&&(S.set.accounts.find(a=>a.number===fnum)||{}).id)||'pessoal',bal=null;
   const ncol=Math.max(1,...rows.slice(0,60).map(r=>r.length));
   const hdr=i=>{const v=h>=0?String(rows[h][i]??'').trim():'';return v||'Coluna '+(i+1)};
   const sel=(k,l)=>`<div><label class="f" for="m-${k}">${l}</label><select id="m-${k}" data-k="${k}"><option value="-1">—</option>${Array.from({length:ncol},(_,i)=>`<option value="${i}"${map[k]===i?' selected':''}>${esc(hdr(i))}</option>`).join('')}</select></div>`;
   openSheet(`<div class="ss"><h2>Importar movimentos</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
   <label class="f" for="m-acc">Conta</label><select id="m-acc">${S.set.accounts.map(a=>`<option value="${esc(a.id)}"${a.id===ia?' selected':''}>${esc(a.name)}</option>`).join('')}</select>
-  ${fixed?`<p class="note">Extrato do ActivoBank em PDF reconhecido${fixed.num?' (conta terminada em '+esc(fixed.num.slice(-4))+')':''}. Os valores foram conferidos com o saldo de cada linha${fixed.sections.length?', e o saldo final atualiza o saldo da conta':''}.</p>`:`<p class="note">Confirma as colunas. Usa Montante, ou Débito e Crédito se o extrato os separar.</p>
-  <div class="grid2">${sel('d','Data')}${sel('n','Descrição')}${sel('a','Montante')}${sel('deb','Débito')}${sel('cre','Crédito')}</div>
+  ${fixed?`<p class="note">Extrato do ActivoBank em PDF reconhecido${fixed.num?' (conta terminada em '+esc(fixed.num.slice(-4))+')':''}. Os valores foram conferidos com o saldo de cada linha${fixed.sections.length?', e o saldo final atualiza o saldo da conta':''}.</p>`:`<p class="note">${det.num?'Movimentos da conta terminada em '+esc(det.num.slice(-4))+'. ':''}Confirma as colunas. Usa Montante, ou Débito e Crédito se o extrato os separar.</p>
+  <div class="grid2">${sel('d','Data')}${sel('n','Descrição')}${sel('a','Montante')}${sel('s','Saldo (opcional)')}${sel('deb','Débito')}${sel('cre','Crédito')}</div>
   <label class="ck"><input type="checkbox" id="inv"> Inverter sinal (se as despesas aparecerem como receitas)</label>`}
   <div id="pv"></div><div class="actions"><button class="btn y" id="iok">Importar</button></div>`,el=>{
     const ok=el.querySelector('#iok'),pv=el.querySelector('#pv');
@@ -506,12 +509,17 @@ function importSheet(rows,det,fixed){
       if(map.d<0||(map.a<0&&map.deb<0&&map.cre<0)){pv.innerHTML='<p class="note">Escolhe a coluna da data e a do montante (ou débito/crédito).</p>';ok.disabled=true;return}
       const parsed=build(rows,h,map,inv),seen=countExisting(ia),loc={};
       res=parsed.filter(p=>{const k=key(p);loc[k]=(loc[k]||0)+1;return loc[k]>(seen[k]||0)});
+      // mesma data e valor, descrição escrita de outra forma (ex.: Excel a meio do mês e depois o PDF)
+      {const pool={},k2=t=>t.d+'|'+(+t.a).toFixed(2);for(const ym in S.months)for(const t of S.months[ym])if(t.src!=='manual'&&(t.acc||'pessoal')===ia)(pool[k2(t)]=pool[k2(t)]||[]).push(key(t));
+       const exact=new Set(parsed.filter(p=>!res.includes(p)).map(key));for(const k in pool)pool[k]=pool[k].filter(x=>!exact.has(x));
+       res=res.filter(p=>{const q=pool[k2(p)];if(q&&q.length){q.pop();return false}return true})}
+      bal=null;for(const p of parsed)if(p.s!=null&&(!bal||p.d>=bal.d))bal={d:p.d,v:p.s};
       // ligar a movimentos registados à mão: mesma conta, mesmo valor, até 4 dias de diferença
       const dd=(a,b)=>Math.abs(Date.parse(a)-Date.parse(b))/864e5,used=new Set(),man=Object.values(S.months).flat().filter(t=>t.src==='manual'&&(t.acc||'pessoal')===ia);links=[];
       res=res.filter(p=>{let best=null;for(const t of man){if(used.has(t.id)||Math.abs(t.a-p.a)>0.005)continue;const g=dd(t.d,p.d);if(g<=4&&(!best||g<best.g))best={t,g}}if(best){used.add(best.t.id);links.push({p,t:best.t});return false}return true});
-      const canBal=fixed&&fixed.sections.length,nn=res.length+links.length;ok.disabled=!nn&&!canBal;ok.textContent=nn?'Importar '+nn:(canBal?'Atualizar saldo':'Importar');
+      const canBal=(fixed&&fixed.sections.length)||bal,nn=res.length+links.length;ok.disabled=!nn&&!canBal;ok.textContent=nn?'Importar '+nn:(canBal?'Atualizar saldo':'Importar');
       const dup=parsed.length-res.length-links.length;
-      pv.innerHTML=`<p><b>${parsed.length}</b> movimentos no ficheiro · <b>${res.length}</b> novos${links.length?' · <b>'+links.length+'</b> já registados à mão (vão ser ligados, sem duplicar)':''}${dup?' · '+dup+' já existiam':''}</p>`+(links.length?`<details class="card"><summary>Ligações a registos manuais (${links.length})</summary>${links.map(({p,t})=>`<p class="note" style="margin:6px 0">${esc(t.n||cat(t.c).name)} · ${fmtD(t.d)} → <b>${esc(p.n)}</b> · ${fmtD(p.d)} · ${eur(p.a)}</p>`).join('')}</details>`:'')+
+      pv.innerHTML=(bal&&!fixed?`<p class="note" style="margin:0 0 6px">Saldo da conta a ${fmtD(bal.d)}: <b>${eur(bal.v)}</b> (atualiza o saldo de ${esc(acc(ia).name)})</p>`:'')+`<p><b>${parsed.length}</b> movimentos no ficheiro · <b>${res.length}</b> novos${links.length?' · <b>'+links.length+'</b> já registados à mão (vão ser ligados, sem duplicar)':''}${dup?' · '+dup+' já existiam':''}</p>`+(links.length?`<details class="card"><summary>Ligações a registos manuais (${links.length})</summary>${links.map(({p,t})=>`<p class="note" style="margin:6px 0">${esc(t.n||cat(t.c).name)} · ${fmtD(t.d)} → <b>${esc(p.n)}</b> · ${fmtD(p.d)} · ${eur(p.a)}</p>`).join('')}</details>`:'')+
         res.slice(0,6).map(p=>{const c=cat(autoCat(p.n,Math.sign(p.a))||(p.a<0?'outros':'outros-r'));return `<div class="tx" style="cursor:default">${icon(c,p.n)}<span class="t"><b>${esc(p.n||'Sem descrição')}</b><span>${esc(c.name)} · ${fmtD(p.d)}</span></span><span class="amt ${p.a>0?'pos':''}">${eur(p.a)}</span></div>`}).join('')+
         (res.length>6?`<p class="note">e mais ${res.length-6}…</p>`:'');
     };
@@ -526,6 +534,7 @@ function importSheet(rows,det,fixed){
       for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
       S.set.months.sort();if(newest)S.cur=newest.slice(0,7);if(links.length)save('settings');
       if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<=sec.end)A.anchor={d:sec.end,v:sec.v};save('settings')}
+      if(!fixed&&bal){if(fnum&&!A.number)A.number=fnum;if(!A.anchor||A.anchor.d<=bal.d)A.anchor={d:bal.d,v:bal.v};save('settings')}
       closeSheet();toast(res.length||links.length?`${res.length} novos${links.length?' e '+links.length+' ligados':''} em ${A.name}`:'Saldo de '+A.name+' atualizado');
       if(location.hash!=='#inicio')location.hash='inicio';else render();
     };
