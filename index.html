@@ -372,7 +372,7 @@ function fix(st){
     rules:st.rules&&typeof st.rules==='object'&&!Array.isArray(st.rules)?Object.fromEntries(Object.entries(st.rules).map(([k,v])=>[String(k),String(v)])):{},
     months:[],
     recurring:st.recurring&&typeof st.recurring==='object'&&!Array.isArray(st.recurring)?Object.fromEntries(Object.entries(st.recurring).filter(([k,v])=>v&&typeof v==='object').map(([k,v])=>[String(k),{n:String(v.n||k).slice(0,80),amount:Math.abs(+v.amount||0),days:Array.isArray(v.days)?v.days.map(Number).filter(d=>d>=1&&d<=31).slice(0,4):[1],acc:String(v.acc||'pessoal'),c:String(v.c||'')}])):{},
-    notRecurring:st.notRecurring&&typeof st.notRecurring==='object'?Object.fromEntries(Object.keys(st.notRecurring).map(k=>[String(k),1])):{},noLogo:st.noLogo&&typeof st.noLogo==='object'?Object.fromEntries(Object.keys(st.noLogo).slice(0,500).map(k=>[String(k),1])):{},
+    notRecurring:st.notRecurring&&typeof st.notRecurring==='object'?Object.fromEntries(Object.keys(st.notRecurring).map(k=>[String(k),1])):{},noLogo:st.noLogo&&typeof st.noLogo==='object'?Object.fromEntries(Object.keys(st.noLogo).slice(0,500).map(k=>[String(k),1])):{},lastBackup:parseDate(st.lastBackup)||'',
     logos:st.logos&&typeof st.logos==='object'&&!Array.isArray(st.logos)?Object.fromEntries(Object.entries(st.logos).filter(([k,v])=>typeof v==='string'&&/^[a-z0-9.-]+\.[a-z]{2,}$/.test(v)).map(([k,v])=>[String(k),v])):{},
     accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v,...(a.anchor.i?{i:1}:{})}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):'',...(x.ref&&parseDate(x.ref.d)&&+x.ref.p>0?{ref:{d:parseDate(x.ref.d),p:+x.ref.p}}:{}),...(x.auto?{auto:1}:{})})):[]})):d.accounts};
 }
@@ -767,7 +767,7 @@ function vHome(){
   const rows=exp.filter(c=>(T.by[c.id]||0)!==0||c.budget>0).sort((a,b)=>(T.by[b.id]||0)-(T.by[a.id]||0)||b.budget-a.budget);
   const m6=[...Array(6)].map((_,i)=>shiftYm(S.cur,i-5)),vals=m6.map(k=>Math.max(totals(k).spent,0)),mx=Math.max(...vals,1);
   const recent=(S.months[S.cur]||[]).filter(t=>!S.ha||(t.acc||'pessoal')===S.ha).slice().sort((a,b)=>b.d.localeCompare(a.d)).slice(0,5);
-  const syncWarn=syncState==='aviso'?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Falta atualizar a base de dados</b><p class="note" style="margin:4px 0 0">${esc(lastErr)}</p></div>`:syncState==='erro'&&pending()?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Há ${pending()} ${pending()>1?'alterações que ainda não chegaram':'alteração que ainda não chegou'} ao servidor</b><p class="note" style="margin:4px 0 0">Ficam só neste dispositivo até sincronizarem: não removas a app do ecrã principal. ${/column|account|note/i.test(lastErr)?'A base de dados precisa de ser atualizada (SQL em falta). ':''}${esc(lastErr)}</p></div>`:'';
+  const syncWarn=syncState==='aviso'?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Falta atualizar a base de dados</b><p class="note" style="margin:4px 0 0">${esc(lastErr)}</p></div>`:syncState==='erro'&&pending()?`<div class="card" role="alert" style="border:1px solid var(--bad)"><b class="over">Há ${pending()} ${pending()>1?'alterações que ainda não chegaram':'alteração que ainda não chegou'} ao servidor</b><p class="note" style="margin:4px 0 0">Ficam só neste dispositivo até sincronizarem: não removas a app do ecrã principal. ${/column|account|note/i.test(lastErr)?'A base de dados precisa de ser atualizada (SQL em falta). ':''}${esc(lastErr)}</p></div>`:allTx().length&&bkDays()>=7?`<div class="card" style="display:flex;align-items:center;gap:12px"><span style="flex:1"><b>Cópia de segurança</b><br><span class="note">${S.set.lastBackup?'A última foi '+bkAge()+'.':'Ainda não guardaste nenhuma cópia dos teus dados.'}</span></span><button class="btn y" id="bkn" style="flex:none">Guardar</button></div>`:'';
   return `${syncWarn}${BA.length>1?`<div class="chips" style="margin:-4px 0 12px">${[['','Todas as contas'],...BA.map(a=>[a.id,a.name])].map(([id,n])=>`<button type="button" class="chip" data-ha="${esc(id)}" aria-pressed="${S.ha===id}">${esc(n)}</button>`).join('')}</div>`:''}<section class="hero" aria-label="Resumo do mês">
     <div class="lbl">Gasto em ${MES[m-1]}${S.ha?' · '+esc(acc(S.ha).name):''}</div><div class="big">${eur(T.spent)}</div>
     <div class="lbl">${bud>0?'de '+eur(bud)+' orçamentados':(S.ha?'só esta conta':'sem orçamento definido')}</div>
@@ -998,7 +998,8 @@ function vSet(){
   <div class="actions"><label class="btn y" for="file">Escolher ficheiro</label></div>
   ${(()=>{const n=noLogoList().length;return `<button class="card row" id="nlogo" style="width:100%;margin-top:18px;text-align:left;font:inherit;color:inherit;border:0;cursor:pointer;display:flex;align-items:center;justify-content:space-between"><span><b>Logótipos dos comerciantes</b><br><span class="note">${n?n+' comerciante'+(n>1?'s':'')+' sem logótipo':'Todos os comerciantes têm logótipo'}</span></span><span aria-hidden="true">›</span></button>`})()}<input type="file" id="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv" hidden>
   <details class="card" style="margin-top:18px"><summary>Regras automáticas (${rules.length})</summary><p class="note">Quando mudas a categoria de um movimento importado, a app aprende e aplica-a nas próximas importações.</p>${rules.length?rules.map(([k,v])=>`<div class="row"><span class="nm">${esc(k)} → ${esc(cat(v).name)}</span><button class="ib" data-rd="${esc(k)}" aria-label="Apagar regra">✕</button></div>`).join(''):'<p class="note">Ainda não há regras.</p>'}</details>
-  <h2>Cópia de segurança</h2><p class="note">Copia os dados para uma nota ou email; podes restaurá-los aqui mais tarde.</p><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div>`;
+  <h2>Cópia de segurança</h2><p class="note">Guarda um ficheiro com todos os dados no iCloud Drive ou no computador. ${S.set.lastBackup?'Última cópia: <b>'+fmtD(S.set.lastBackup)+(S.set.lastBackup.slice(0,4)!==TODAY().slice(0,4)?' '+S.set.lastBackup.slice(0,4):'')+'</b> ('+bkAge()+').':'<b class="over">Ainda não fizeste nenhuma cópia.</b>'} A app lembra-te no Início quando passar uma semana.</p>
+  <div class="actions"><button class="btn y" id="bkf">Guardar ficheiro</button></div><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div>`;
 }
 
 function txForm(t0,acc0){
@@ -1106,6 +1107,18 @@ function catForm(c0){
     };
   });
 }
+const bkDays=()=>S.set.lastBackup?Math.round((Date.parse(TODAY())-Date.parse(S.set.lastBackup))/864e5):Infinity;
+const bkAge=()=>{const n=bkDays();return n===0?'hoje':n===1?'ontem':'há '+n+' dias'};
+async function backupFile(){
+  const d=TODAY(),txt=JSON.stringify({app:'financas',v:1,date:d,settings:S.set,months:S.months}),name='financas-backup-'+d+'.json';
+  const mark=()=>{S.set.lastBackup=d;save('settings');render()};
+  let file=null;try{file=new File([txt],name,{type:'application/json'})}catch(e){}
+  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:'Cópia de segurança das finanças'});mark();toast('Cópia guardada');return}
+    catch(e){if(e&&e.name==='AbortError')return}}
+  const u=URL.createObjectURL(new Blob([txt],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
+  mark();toast('Ficheiro descarregado: '+name);
+}
 async function copyData(){
   const txt=JSON.stringify({app:'financas',v:1,settings:S.set,months:S.months});
   try{await navigator.clipboard.writeText(txt);toast('Dados copiados. Cola numa nota ou email para guardar.')}
@@ -1113,9 +1126,11 @@ async function copyData(){
 }
 function restoreSheet(){
   openSheet(`<div class="ss"><h2>Restaurar dados</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
-  <p class="note">Cola aqui o texto copiado com “Copiar dados”. Isto substitui tudo o que está na app.</p><textarea id="rt" rows="8"></textarea>
+  <p class="note">Escolhe o ficheiro da cópia (financas-backup-….json) ou cola o texto copiado com “Copiar dados”. Isto substitui tudo o que está na app.</p>
+  <div class="actions" style="margin-top:0"><label class="btn g" for="rf">Escolher ficheiro</label></div><input type="file" id="rf" accept=".json,application/json,text/plain" hidden><textarea id="rt" rows="6"></textarea>
   <p class="note over" id="rerr" role="alert"></p><div class="actions"><button class="btn y" id="rok">Substituir tudo</button></div>`,el=>{
     const b=el.querySelector('#rok');
+    el.querySelector('#rf').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{el.querySelector('#rt').value=await f.text();el.querySelector('#rerr').textContent='Ficheiro carregado ('+(f.name||'')+'). Confirma para restaurar.'}catch(err){el.querySelector('#rerr').textContent='Não consegui ler o ficheiro.'}};
     b.onclick=()=>{
       let o;try{o=JSON.parse(el.querySelector('#rt').value)}catch(e){o=null}
       if(!o||typeof o!=='object'||!o.settings||!o.months||typeof o.months!=='object'){el.querySelector('#rerr').textContent='Este texto não é uma cópia válida.';return}
@@ -1150,8 +1165,9 @@ $('#nm').onclick=()=>{S.cur=shiftYm(S.cur,1);render()};
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#nlogo,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#nlogo,#bkf,#bkn,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
   if(b.id==='nlogo'){logoSheet();return}
+  if(b.id==='bkf'||b.id==='bkn'){backupFile();return}
   if(d.acc){const a=S.set.accounts.find(x=>x.id===d.acc);if(a)accSheet(a);return}
   if(d.mode){setMode(d.mode);render();return}
   if(d.ha!==undefined){S.ha=d.ha;try{localStorage.setItem('fin2.ha',d.ha)}catch(err){}render();return}
