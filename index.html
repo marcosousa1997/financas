@@ -331,7 +331,7 @@ async function pull(){
     const keepLocalSet=(OB.set&&S.set)||(!st.data&&S.set&&ready);
     applyData(keepLocalSet?S.set:(st.data&&st.data.data),merged);
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
-    migrate();migrate3();migrate4();migrate5();migrate6();syncState='ok';ready=true;persist();route();flush();applyQuotes();
+    migrate();migrate3();migrate4();migrate5();migrate6();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);
   }catch(e){
     syncState='erro';console.warn('pull',e);
     if(!ready)showLogin('Não consegui ligar ao servidor. Verifica a internet e tenta de novo.');
@@ -999,7 +999,7 @@ function vSet(){
   ${(()=>{const n=noLogoList().length;return `<button class="card row" id="nlogo" style="width:100%;margin-top:18px;text-align:left;font:inherit;color:inherit;border:0;cursor:pointer;display:flex;align-items:center;justify-content:space-between"><span><b>Logótipos dos comerciantes</b><br><span class="note">${n?n+' comerciante'+(n>1?'s':'')+' sem logótipo':'Todos os comerciantes têm logótipo'}</span></span><span aria-hidden="true">›</span></button>`})()}<input type="file" id="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv" hidden>
   <details class="card" style="margin-top:18px"><summary>Regras automáticas (${rules.length})</summary><p class="note">Quando mudas a categoria de um movimento importado, a app aprende e aplica-a nas próximas importações.</p>${rules.length?rules.map(([k,v])=>`<div class="row"><span class="nm">${esc(k)} → ${esc(cat(v).name)}</span><button class="ib" data-rd="${esc(k)}" aria-label="Apagar regra">✕</button></div>`).join(''):'<p class="note">Ainda não há regras.</p>'}</details>
   <h2>Cópia de segurança</h2><p class="note">Guarda um ficheiro com todos os dados no iCloud Drive ou no computador. ${S.set.lastBackup?'Última cópia: <b>'+fmtD(S.set.lastBackup)+(S.set.lastBackup.slice(0,4)!==TODAY().slice(0,4)?' '+S.set.lastBackup.slice(0,4):'')+'</b> ('+bkAge()+').':'<b class="over">Ainda não fizeste nenhuma cópia.</b>'} A app lembra-te no Início quando passar uma semana.</p>
-  <div class="actions"><button class="btn y" id="bkf">Guardar ficheiro</button></div><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div>`;
+  <div class="actions"><button class="btn y" id="bkf">Guardar ficheiro</button></div><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div><div class="actions" style="margin-top:0"><button class="btn g" id="sbk">Cópias automáticas no servidor</button></div>`;
 }
 
 function txForm(t0,acc0){
@@ -1124,6 +1124,37 @@ async function copyData(){
   try{await navigator.clipboard.writeText(txt);toast('Dados copiados. Cola numa nota ou email para guardar.')}
   catch(e){openSheet(`<div class="ss"><h2>Cópia de segurança</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note">Seleciona e copia este texto.</p><textarea rows="10" readonly>${esc(txt)}</textarea>`)}
 }
+function applyBackup(o){
+  const oldYm=Object.keys(S.months);S.set=fix(o.settings);S.months={};
+  for(const ym in o.months){if(/^\d{4}-\d{2}$/.test(ym)&&Array.isArray(o.months[ym]))S.months[ym]=o.months[ym].map(cleanTx).filter(Boolean)}
+  S.set.months=Object.keys(S.months).sort();save('settings');new Set([...oldYm,...S.set.months]).forEach(ym=>save('m-'+ym));
+}
+let bkRunning=false;
+async function autoBackup(){
+  if(bkRunning||!sb||!session||!allTx().length)return;bkRunning=true;
+  try{
+    const{data,error}=await sb.from('backups').select('id,created_at').order('created_at',{ascending:false}).limit(30);if(error)throw error;
+    const last=data&&data[0];if(last&&Date.now()-Date.parse(last.created_at)<7*864e5)return;
+    const{error:e2}=await sb.from('backups').insert({data:{app:'financas',v:1,date:TODAY(),settings:S.set,months:S.months}});if(e2)throw e2;
+    const old=(data||[]).slice(7).map(x=>x.id);if(old.length)await sb.from('backups').delete().in('id',old);
+  }catch(e){console.warn('cópia automática',e)}finally{bkRunning=false}
+}
+async function serverBackups(){
+  openSheet(`<div class="ss"><h2>Cópias automáticas</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note">A app guarda sozinha uma cópia completa no teu Supabase uma vez por semana e mantém as últimas 8.</p><div id="sbl"><p class="note">A carregar…</p></div>`,async el=>{
+    const box=el.querySelector('#sbl');
+    const{data,error}=await sb.from('backups').select('id,created_at').order('created_at',{ascending:false}).limit(8);
+    if(error){box.innerHTML=`<p class="note over">Não consegui ler as cópias: ${esc(error.message||'')}</p>`;return}
+    if(!data||!data.length){box.innerHTML='<p class="note">Ainda não há cópias. A primeira é feita automaticamente nos próximos segundos depois de abrires a app.</p>';return}
+    const fmt=t=>{const d=new Date(t),l=d.toLocaleDateString('sv');return fmtD(l)+' '+l.slice(0,4)+' · '+d.toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})};
+    box.innerHTML=`<div class="list">${data.map(x=>`<div class="row"><span class="nm">${esc(fmt(x.created_at))}</span><button class="btn g" data-rb="${esc(String(x.id))}" style="flex:none">Repor</button></div>`).join('')}</div><p class="note over" id="sberr" role="alert"></p>`;
+    box.addEventListener('click',async e=>{const b=e.target.closest('[data-rb]');if(!b)return;
+      if(b.dataset.sure!=='1'){box.querySelectorAll('[data-rb]').forEach(x=>{x.dataset.sure='';x.textContent='Repor'});b.dataset.sure='1';b.textContent='Confirmar: substituir tudo';return}
+      b.disabled=true;b.textContent='A repor…';
+      const{data:r,error:er}=await sb.from('backups').select('data').eq('id',+b.dataset.rb).maybeSingle();
+      const o=r&&r.data;if(er||!o||!o.settings||!o.months){el.querySelector('#sberr').textContent='Não consegui ler esta cópia.';b.disabled=false;b.textContent='Repor';return}
+      applyBackup(o);closeSheet();render();toast('Cópia reposta')});
+  });
+}
 function restoreSheet(){
   openSheet(`<div class="ss"><h2>Restaurar dados</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
   <p class="note">Escolhe o ficheiro da cópia (financas-backup-….json) ou cola o texto copiado com “Copiar dados”. Isto substitui tudo o que está na app.</p>
@@ -1135,10 +1166,7 @@ function restoreSheet(){
       let o;try{o=JSON.parse(el.querySelector('#rt').value)}catch(e){o=null}
       if(!o||typeof o!=='object'||!o.settings||!o.months||typeof o.months!=='object'){el.querySelector('#rerr').textContent='Este texto não é uma cópia válida.';return}
       if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: substituir tudo';return}
-      const oldYm=Object.keys(S.months);S.set=fix(o.settings);S.months={};
-      for(const ym in o.months){if(/^\d{4}-\d{2}$/.test(ym)&&Array.isArray(o.months[ym]))S.months[ym]=o.months[ym].map(cleanTx).filter(Boolean)}
-      S.set.months=Object.keys(S.months).sort();save('settings');new Set([...oldYm,...S.set.months]).forEach(ym=>save('m-'+ym));
-      closeSheet();render();toast('Dados restaurados');
+      applyBackup(o);closeSheet();render();toast('Dados restaurados');
     };
   });
 }
@@ -1165,9 +1193,10 @@ $('#nm').onclick=()=>{S.cur=shiftYm(S.cur,1);render()};
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#nlogo,#bkf,#bkn,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#nlogo,#bkf,#bkn,#sbk,#copy,#rest,#logout');if(!b)return;const d=b.dataset;
   if(b.id==='nlogo'){logoSheet();return}
   if(b.id==='bkf'||b.id==='bkn'){backupFile();return}
+  if(b.id==='sbk'){serverBackups();return}
   if(d.acc){const a=S.set.accounts.find(x=>x.id===d.acc);if(a)accSheet(a);return}
   if(d.mode){setMode(d.mode);render();return}
   if(d.ha!==undefined){S.ha=d.ha;try{localStorage.setItem('fin2.ha',d.ha)}catch(err){}render();return}
