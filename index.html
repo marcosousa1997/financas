@@ -222,6 +222,10 @@ button:active,.btn:active,.tx:active,.acard:active{transform:scale(.97)}.fab:act
 .amtin{text-align:center}
 /* deslizar: ações escondidas até arrastar; sem efeito de "encolher" */
 .sw>.tx:active{transform:none}.sw .swa{visibility:hidden}.sw.swp .swa{visibility:visible}
+
+.cgh{display:flex;align-items:center;gap:10px;margin:20px 4px 8px}.cgh b{flex:1;font-size:15px}.cgh .lk{font-size:13px;color:var(--acct)}
+.addsub{color:var(--acct);font-weight:600;font-size:14px;justify-content:flex-start;width:100%;background:none;border:0;cursor:pointer}
+.cgl{width:100%;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 0}
 .ci{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;flex:none;font-size:11px;font-weight:700;color:#14161a;margin-left:-6px}.ci svg{width:15px;height:15px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--plane);border-radius:12px;padding:3px}
@@ -1310,9 +1314,12 @@ function vSet(){
   if(sp==='orc')return back('Orçamento mensal')+`<p class="note">Limite por categoria; deixa vazio para não ter limite. Total: <b id="btot">${eur(bud)}</b></p>
   <div class="list">${[...new Set(exp.map(c=>c.group))].map(g=>`<div class="day">${esc(g)}</div>`+exp.filter(c=>c.group===g).map(c=>crow(c,`<input class="bin" inputmode="decimal" data-b="${esc(c.id)}" value="${numIn(c.budget)}" placeholder="0" aria-label="Limite de ${esc(c.name)}">`)).join('')).join('')}</div>
   `;
-  if(sp==='cat')return back('Categorias')+`<p class="note">Toca numa categoria para mudar o nome, a cor ou o tipo.</p><div class="list">${exp.map(c=>crow(c,`<span class="note">${esc(c.group)}</span>`)).join('')}</div><h2>Rendimentos e outras</h2><div class="list">${oth.map(c=>crow(c,`<span class="note">${c.kind==='inc'?'Receita':'Fora dos totais'}</span>`)).join('')}</div>
-  <div class="actions"><button class="btn g" id="ncat">Nova categoria</button></div>
-  `;
+  if(sp==='cat'){const gs=[...new Set(exp.map(c=>c.group||c.name))];
+    return back('Categorias')+`<p class="note">Cada categoria tem subcategorias. Nos movimentos escolhes a subcategoria; no Início e nas Análises podes ver por categoria (Tipo) ou por subcategoria.</p>
+    ${gs.map(g=>{const cs=exp.filter(c=>(c.group||c.name)===g);return `<div class="cgh"><span class="ci" style="background:${hex(cs[0].color)};margin:0">${catSvg(cs[0])}</span><b>${esc(g)}</b><button type="button" class="lk" data-gren="${esc(g)}">Mudar nome</button></div><div class="list">${cs.map(c=>crow(c,c.budget?`<span class="note">${eur0(c.budget)}/mês</span>`:'')).join('')}<button type="button" class="row lk addsub" data-nsub="${esc(g)}">+ Subcategoria em ${esc(g)}</button></div>`}).join('')}
+    <div class="actions"><button class="btn y" id="ncat">Nova categoria</button></div>
+    <h2>Receitas e fora dos totais</h2><div class="list">${oth.map(c=>crow(c,`<span class="note">${c.kind==='inc'?'Receita':'Fora dos totais'}</span>`)).join('')}</div>
+    <div class="actions"><button class="btn g" data-nsub="__inc">Nova categoria de receita</button></div>`}
   if(sp==='regras')return back('Regras automáticas')+`<div class="card"><p class="note">Quando mudas a categoria de um movimento importado, a app aprende e aplica-a nas próximas importações.</p>${rules.length?rules.map(([k,v])=>`<div class="row"><span class="nm">${esc(k)} → ${esc(cat(v).name)}</span><button class="ib" data-rd="${esc(k)}" aria-label="Apagar regra">✕</button></div>`).join(''):'<p class="note">Ainda não há regras.</p>'}</div>
   `;
   if(sp==='fixos'){const R=recurring().sort((a,b)=>b.amount-a.amount),nr=Object.keys(S.set.notRecurring||{});
@@ -1357,7 +1364,7 @@ function txSheet(t){
     <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px">${pend?'<span class="bdg w">Pendente</span>':''}<span class="bdg">${t.src==='manual'?'Registado à mão':mir?'Automático':'Do extrato'}</span>${fixed?'<span class="bdg">Despesa fixa</span>':''}</div>
   </div>
   <div class="kv">
-    <button type="button" data-ted><span>Categoria</span><b><span class="ci" style="background:${hex(c.color)};margin:0">${catSvg(c)}</span>${esc(c.name)}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="color:var(--mute)"><path d="M9 6l6 6-6 6"/></svg></b></button>
+    <button type="button" data-ted><span>Categoria</span><b><span class="ci" style="background:${hex(c.color)};margin:0">${catSvg(c)}</span>${c.kind==='exp'&&c.group&&c.group!==c.name?'<span style="color:var(--mute);font-weight:400">'+esc(c.group)+' ›</span> ':''}${esc(c.name)}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="color:var(--mute)"><path d="M9 6l6 6-6 6"/></svg></b></button>
     <div><span>Data</span><b>${esc(fmtDay(t.d))}</b></div>
     <div><span>Conta</span><b>${esc(A.name)}</b></div>
     ${t.note?`<div><span>Nota</span><b>${esc(t.note)}</b></div>`:''}
@@ -1416,7 +1423,9 @@ function txForm(t0,acc0){
       if(!list.some(k=>k.id===c))c=(list.find(k=>k.id===(sign<0?'outros':'outros-r'))||list[0]||{}).id;
       const used={};for(const k of [0,1,2].map(i=>shiftYm(TODAY().slice(0,7),-i)))for(const x of S.months[k]||[])used[x.c]=(used[x.c]||0)+1;
       const show=allCats?list:[...list.filter(k=>k.id===c),...list.filter(k=>k.id!==c).sort((a,b)=>(used[b.id]||0)-(used[a.id]||0)).slice(0,5)];
-      const fcs=el.querySelector('#fcs');fcs.classList.toggle('one',!allCats);fcs.innerHTML=show.map(k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="ci" style="background:${hex(k.color)}">${catSvg(k)}</span>${esc(k.name)}</button>`).join('');
+      const chip=k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="ci" style="background:${hex(k.color)}">${catSvg(k)}</span>${esc(k.name)}</button>`;
+      const fcs=el.querySelector('#fcs');fcs.classList.toggle('one',!allCats);
+      fcs.innerHTML=allCats?[...new Set(list.map(k=>k.kind==='exp'?(k.group||k.name):k.kind==='inc'?'Receitas':'Fora dos totais'))].map(g=>`<div class="cgl">${esc(g)}</div>`+list.filter(k=>(k.kind==='exp'?(k.group||k.name):k.kind==='inc'?'Receitas':'Fora dos totais')===g).map(chip).join('')).join(''):show.map(chip).join('');
       const fca=el.querySelector('#fcall');fca.textContent=allCats?'Mostrar menos':'Ver todas ('+list.length+')';fca.setAttribute('aria-expanded',allCats);
     };
     paint();
@@ -1477,16 +1486,16 @@ function contrib(g){
     el.querySelector('#caok').onclick=()=>{const v=parseNum(el.querySelector('#ca').value);if(!(v>0))return;const x=S.set.goals.find(k=>k.id===g.id);if(!x)return;x.saved=Math.max(0,Math.round((x.saved+sign*v)*100)/100);save('settings');closeSheet();render();toast((sign>0?'Juntaste ':'Retiraste ')+eur(v))};
   });
 }
-function catForm(c0){
-  const ed=!!c0,c=ed?{...c0}:{id:'c'+rid(),name:'',color:'#9db4c0',kind:'exp',budget:0};
-  openSheet(`<div class="ss"><h2>${ed?'Editar categoria':'Nova categoria'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
-  <label class="f" for="cn">Nome</label><input id="cn" value="${esc(c.name)}" autofocus>
-  <label class="f" for="cg">Tipo de despesa (agrupa nas análises)</label><input id="cg" list="cgl" value="${esc(c.group||c.name)}" placeholder="Ex.: Alimentação"><datalist id="cgl">${[...new Set(S.set.cats.map(k=>k.group).filter(Boolean))].map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
+function catForm(c0,grp){
+  const ed=!!c0,c=ed?{...c0}:{id:'c'+rid(),name:'',color:'#9db4c0',kind:grp==='__inc'?'inc':'exp',budget:0,group:grp&&grp!=='__inc'?grp:''};const isNewMain=!ed&&!grp;
+  openSheet(`<div class="ss"><h2>${ed?(c.kind==='exp'?'Editar subcategoria':'Editar categoria'):isNewMain?'Nova categoria':grp==='__inc'?'Nova categoria de receita':'Nova subcategoria'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
+  ${isNewMain?'<p class="note">Cria a categoria com uma primeira subcategoria. Depois podes juntar-lhe mais.</p><label class="f" for="cg">Nome da categoria</label><input id="cg" placeholder="Ex.: Animais" autofocus><label class="f" for="cn">Primeira subcategoria</label><input id="cn" placeholder="Ex.: Veterinário">':`<label class="f" for="cn">Nome</label><input id="cn" value="${esc(c.name)}" autofocus>`}
+  ${isNewMain?'':`<div id="cgw"${c.kind==='exp'?'':' hidden'}><label class="f" for="cg">Pertence à categoria</label><input id="cg" list="cgl" value="${esc(c.group||c.name)}" placeholder="Ex.: Alimentação">`}${isNewMain?'':`<datalist id="cgl">${[...new Set(S.set.cats.filter(k=>k.kind==='exp').map(k=>k.group).filter(Boolean))].map(g=>`<option value="${esc(g)}">`).join('')}</datalist></div>`}
   <label class="f" for="ck">É</label><select id="ck"><option value="exp">Despesa</option><option value="inc">Receita</option><option value="x">Fora dos totais (ex.: transferências entre contas)</option></select>
   <label class="f" for="cc">Cor</label><input id="cc" type="color" value="${hex(c.color)}" style="padding:4px">
   <div class="actions">${ed?'<button class="btn d" id="cdel">Apagar</button>':''}<button class="btn y" id="cok">Guardar</button></div>`,el=>{
-    el.querySelector('#ck').value=c.kind;
-    el.querySelector('#cok').onclick=()=>{const n=el.querySelector('#cn').value.trim();if(!n)return;const nc={...c,name:n.slice(0,40),kind:el.querySelector('#ck').value,color:hex(el.querySelector('#cc').value),group:(el.querySelector('#cg').value.trim()||n).slice(0,40)};const i=S.set.cats.findIndex(k=>k.id===c.id);if(i>=0)S.set.cats[i]=nc;else S.set.cats.push(nc);save('settings');closeSheet();render()};
+    el.querySelector('#ck').value=c.kind;el.querySelector('#ck').onchange=e=>{const w=el.querySelector('#cgw');if(w)w.hidden=e.target.value!=='exp'};
+    el.querySelector('#cok').onclick=()=>{const n=el.querySelector('#cn').value.trim()||(isNewMain?el.querySelector('#cg').value.trim():'');if(!n)return;const nc={...c,name:n.slice(0,40),kind:el.querySelector('#ck').value,color:hex(el.querySelector('#cc').value),group:(el.querySelector('#cg').value.trim()||n).slice(0,40)};const i=S.set.cats.findIndex(k=>k.id===c.id);if(i>=0)S.set.cats[i]=nc;else S.set.cats.push(nc);save('settings');closeSheet();render()};
     const del=el.querySelector('#cdel');
     if(del)del.onclick=()=>{
       if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Confirmar: apagar';return}
@@ -1592,7 +1601,7 @@ $('#nm').onclick=()=>{S.cur=shiftYm(S.cur,1);render()};
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,#nlogo,#bkf,#bkn,#sbk,#eye,[data-scroll],#xfer,[data-ap],#sgoal,[data-sp],[data-nrx],[data-nrr],[data-fac],#mcat,#mfil,[data-swc],[data-swd],#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-rd],#ng,#ncat,[data-nsub],[data-gren],#nlogo,#bkf,#bkn,#sbk,#eye,[data-scroll],#xfer,[data-ap],#sgoal,[data-sp],[data-nrx],[data-nrr],[data-fac],#mcat,#mfil,[data-swc],[data-swd],#copy,#rest,#logout');if(!b)return;const d=b.dataset;
   if(b.id==='nlogo'){logoSheet();return}
   if(b.id==='bkf'||b.id==='bkn'){backupFile();return}
   if(b.id==='sbk'){serverBackups();return}
@@ -1632,6 +1641,8 @@ main.addEventListener('click',e=>{
   else if(d.rd!==undefined){delete S.set.rules[d.rd];save('settings');render()}
   else if(b.id==='ng')goalForm();
   else if(b.id==='ncat')catForm();
+  else if(d.nsub)catForm(null,d.nsub);
+  else if(d.gren){const g=d.gren;openSheet(`<div class="ss"><h2>Nome da categoria</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><label class="f" for="gn">Nome</label><input id="gn" value="${esc(g)}" maxlength="40"><div class="actions"><button class="btn y" id="gok" type="button">Guardar</button></div>`,el=>{el.querySelector('#gok').onclick=()=>{const v=el.querySelector('#gn').value.trim().slice(0,40);if(v&&v!==g){for(const c of S.set.cats)if(c.group===g)c.group=v;save('settings')}closeSheet();render()}})}
   else if(b.id==='copy')copyData();
   else if(b.id==='rest')restoreSheet();
   else if(b.id==='logout'){if(pending()&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Há alterações por enviar. Sair mesmo?';return}logout()}
