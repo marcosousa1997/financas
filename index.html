@@ -449,6 +449,16 @@ async function applyQuotes(){
     if(chA){snapInvest(A);ch=true}}
   if(ch){save('settings');if(ready)render()}
 }
+function migrate7(){
+  const st=S.set;if(st.v>=7)return;
+  for(const c of NEWCATS)if(!st.cats.some(k=>k.id===c.id))st.cats.push({...c,kind:'exp',budget:0});
+  const par=id=>{const c=st.cats.find(k=>k.id===id);return c&&c.group};
+  const touched=new Set();
+  for(const ym in S.months)for(const t of S.months[ym]){if(t.src==='manual'||t.a>=0)continue;const g=subKw(t.n);if(g&&g!==t.c&&par(g)===par(t.c)){t.c=g;touched.add(ym)}}
+  for(const k in st.rules){const g=subKw(k);if(g&&par(g)===par(st.rules[k]))st.rules[k]=g}
+  for(const ym in S.months)for(const t of S.months[ym])if(t.c==='contrib'&&ownXfer(t)){t.c='transf';touched.add(ym)}
+  touched.forEach(ym=>save('m-'+ym));st.v=7;save('settings');
+}
 function migrate6(){
   const st=S.set;if(st.v>=6)return;
   for(const a of st.accounts)if(a.anchor&&!a.anchor.i&&!(a.history||[]).some(h=>h.d===a.anchor.d&&Math.abs(h.v-a.anchor.v)<0.005))a.anchor.i=1;
@@ -481,7 +491,7 @@ async function pull(){
     const keepLocalSet=(OB.set&&S.set)||(!st.data&&S.set&&ready);
     applyData(keepLocalSet?S.set:(st.data&&st.data.data),merged);
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
-    migrate();migrate3();migrate4();migrate5();migrate6();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);
+    migrate();migrate3();migrate4();migrate5();migrate6();migrate7();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);
   }catch(e){
     syncState='erro';console.warn('pull',e);
     if(!ready)showLogin('Não consegui ligar ao servidor. Verifica a internet e tenta de novo.');
@@ -566,10 +576,35 @@ function putTx(t){const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t
 function findTx(id){for(const ym in S.months){const i=S.months[ym].findIndex(t=>t.id===id);if(i>=0)return{ym,i,t:S.months[ym][i]}}return null}
 function removeTx(id){const f=findTx(id);if(!f)return null;S.months[f.ym].splice(f.i,1);save('m-'+f.ym);return f.t}
 const ruleKey=n=>norm(n).replace(/\d+/g,' ').replace(/\s+/g,' ').trim().slice(0,28);
+// subcategorias criadas a partir dos movimentos do Marco (só atuam se a subcategoria existir)
+const NEWCATS=[
+  {id:'contas',name:'Contas da casa',group:'Casa',color:'#8fb3c9',icon:'bolt'},
+  {id:'decor',name:'Decoração',group:'Casa',color:'#c9b8a3',icon:'star'},
+  {id:'bric',name:'Bricolage e manutenção',group:'Casa',color:'#b3a596',icon:'tool'},
+  {id:'cafe',name:'Café e lanches',group:'Alimentação',color:'#d6b38a',icon:'coffee'},
+  {id:'cantina',name:'Refeições no trabalho',group:'Alimentação',color:'#e0a27a',icon:'rest'},
+  {id:'portag',name:'Portagens',group:'Transportes',color:'#b9a7e0',icon:'park'},
+  {id:'carreg',name:'Carregamentos',group:'Transportes',color:'#a7b4f0',icon:'charge'},
+  {id:'farm',name:'Farmácia',group:'Saúde',color:'#8fd0c8',icon:'pill'},
+  {id:'consult',name:'Consultas e exames',group:'Saúde',color:'#8fc3d0',icon:'saude'},
+  {id:'eletr',name:'Eletrónica',group:'Compras',color:'#a7c4f0',icon:'phone'},
+  {id:'presentes',name:'Presentes',group:'Família',color:'#e8a7c4',icon:'gift'}];
+const SUBKW=[['contas',['fatura meo','meo fatura','maria madalena','edp ','endesa','goldenergy','galp energia','aguas de','indaqua','nos comunicacoes','vodafone']],
+  ['decor',['mysteryscopy','raposodia','rapsodia','espaco casa','zara home','jysk','casa tavira']],
+  ['bric',['leroy','aki ','bricomarche','maxmat']],
+  ['cantina',['bosch security','gertal']],
+  ['cafe',['sogenave','cafetaria','padaria','pastelaria','doce custo','andre tiago','vicent bar','starbucks']],
+  ['portag',['viaverde','via verde','brisa']],
+  ['carreg',['tesla','supercharger','ionity','mobi.e','miio']],
+  ['farm',['wells','farmacia']],
+  ['consult',['lusiadas','unilabs','cuf ','hospital','clinica','germano de sousa','synlab']],
+  ['eletr',['radio popular','worten','fnac','apple.com','pcdiga']]];
+function subKw(n){const s=norm(n);for(const[id,ws]of SUBKW)if(S.set.cats.some(c=>c.id===id)&&ws.some(w=>s.includes(w)))return id;return null}
 function autoCat(n,sign){
   const s=norm(n);
   const s2=s.replace(/\d+/g,' ').replace(/\s+/g,' ');
   for(const k in S.set.rules){if(k.length>2&&(s.includes(k)||s2.includes(k))){const id=S.set.rules[k];if(S.set.cats.some(c=>c.id===id))return id}}
+  if(sign<0){const sk=subKw(n);if(sk)return sk}
   if(sign<0)for(const[w,id]of[['lev atm','levant'],['mb way','outros']])if(s.includes(w)&&S.set.cats.some(c=>c.id===id))return id;
   for(const id in KW){const c=S.set.cats.find(x=>x.id===id);if(!c)continue;if(sign>0&&c.kind==='exp')continue;if(sign<0&&c.kind==='inc')continue;if(KW[id].some(w=>s.includes(w)))return id}
   return null;
@@ -742,7 +777,7 @@ function importSheet(rows,det,fixed){
     ok.onclick=()=>{
       const touched=new Set();let newest='';
       const A=acc(ia);
-      for(const p of res){const t={id:rid(),d:p.d,a:p.a,c:A.budget?(autoCat(p.n,p.ref?-1:Math.sign(p.a))||(p.a<0||p.ref?'outros':'outros-r')):'transf',n:p.n.slice(0,140),src:'csv',acc:A.id};if(A.incXfer&&t.a>0&&t.c==='transf'&&!S.set.rules[ruleKey(p.n)]){ensureContrib();t.c='contrib'}const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);if(t.d>newest)newest=t.d;if(PU(t.n)){t.c='transf';const mm=mirrorPU(t);if(mm){(S.months[mm.d.slice(0,7)]=S.months[mm.d.slice(0,7)]||[]).push(mm);touched.add(mm.d.slice(0,7))}}}
+      for(const p of res){const t={id:rid(),d:p.d,a:p.a,c:A.budget?(autoCat(p.n,p.ref?-1:Math.sign(p.a))||(p.a<0||p.ref?'outros':'outros-r')):'transf',n:p.n.slice(0,140),src:'csv',acc:A.id};if(A.incXfer&&t.a>0&&t.c==='transf'&&!S.set.rules[ruleKey(p.n)]&&!ownXfer(t)){ensureContrib();t.c='contrib'}const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);if(t.d>newest)newest=t.d;if(PU(t.n)){t.c='transf';const mm=mirrorPU(t);if(mm){(S.months[mm.d.slice(0,7)]=S.months[mm.d.slice(0,7)]||[]).push(mm);touched.add(mm.d.slice(0,7))}}}
       for(const{p,t}of links){const old=removeTx(t.id);if(!old)continue;const nt={...old,d:p.d,n:p.n.slice(0,140),src:'csv'};const ym=nt.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(nt);touched.add(ym);touched.add(old.d.slice(0,7));
         if(A.budget&&nt.c){const k=ruleKey(p.n),g=autoCat(p.n,Math.sign(p.a));if(k.length>2&&g!==nt.c)S.set.rules[k]=nt.c}}
       for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
@@ -1198,7 +1233,10 @@ function accSheet(a){
   });
 }
 // transferências entre contas próprias nunca contam como receita
-const ownXfer=t=>/^(pu|atm)-/.test(t.id)||/^Transferência (de|para) /.test(t.n||'')||(t.src==='manual'&&t.c==='transf'&&S.set.accounts.some(a=>norm(t.n||'').includes(norm(a.name))));
+const xName=n=>{const m=String(n||'').toUpperCase().match(/^TRF\.?\s*(?:MB\s*WAY\s*)?(?:P\/O|P\/|DE)\s+(.+)$/);return m?norm(m[1]).trim():''};
+let _onC=null,_onT=0;const ownNames=()=>{if(_onC&&Date.now()-_onT<1500)return _onC;const out={},inn={};for(const ym in S.months)for(const t of S.months[ym]){const x=xName(t.n);if(!x)continue;const a=t.acc||'pessoal',o=t.a<0?out:inn;(o[x]=o[x]||new Set()).add(a)}
+  const r=new Set();for(const x in inn)if(out[x]&&[...inn[x]].some(a=>[...out[x]].some(b=>b!==a)))r.add(x);_onT=Date.now();return _onC=r};
+const ownXfer=t=>/poupeup|mealheiro/i.test(t.n||'')||ownNames().has(xName(t.n))||/^(pu|atm)-/.test(t.id)||/^Transferência (de|para) /.test(t.n||'')||(t.src==='manual'&&t.c==='transf'&&S.set.accounts.some(a=>norm(t.n||'').includes(norm(a.name))));
 function ensureContrib(){if(!S.set.cats.some(c=>c.id==='contrib')){S.set.cats.push({id:'contrib',name:'Contribuições',color:'#a3c4a8',kind:'inc',budget:0,group:'Receitas'});save('settings')}}
 function accForm(a0){
   const ed=!!a0,a=ed?{...a0}:{id:'a'+rid(),name:'',type:'corrente',budget:false,number:'',reserved:0,anchor:null,history:[],positions:[]};
