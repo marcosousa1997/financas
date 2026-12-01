@@ -212,6 +212,16 @@ button:active,.btn:active,.tx:active,.acard:active{transform:scale(.97)}.fab:act
 .tgl input{position:absolute;opacity:0;width:1px;height:1px}.tgl i{width:50px;height:30px;border-radius:15px;background:var(--con);position:relative;flex:none;transition:background .2s}
 .tgl i::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s}
 .tgl input:checked+i{background:var(--good)}.tgl input:checked+i::after{transform:translateX(20px)}.tgl input:focus-visible+i{outline:2px solid var(--acc);outline-offset:2px}
+
+/* formulário de movimento */
+.chips.one{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:2px 20px}.chips.one::-webkit-scrollbar{display:none}.chips.one .chip{flex:none}
+.fl{display:flex;align-items:baseline;justify-content:space-between;margin:16px 0 8px}.fl .lk{font-size:14px;font-weight:600;color:var(--acct);min-height:32px}
+.dq{display:flex;gap:8px;align-items:center}.dq input{flex:1;min-width:0}.dq .chip{flex:none}
+.more2{margin-top:16px;border-top:1px solid var(--line);padding-top:6px}.more2 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;list-style:none}.more2 summary::-webkit-details-marker{display:none}
+.more2 summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .2s;margin-right:4px}.more2[open] summary::before{transform:rotate(45deg)}
+.amtin{text-align:center}
+/* deslizar: ações escondidas até arrastar; sem efeito de "encolher" */
+.sw>.tx:active{transform:none}.sw .swa{visibility:hidden}.sw.swp .swa{visibility:visible}
 .ci{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;flex:none;font-size:11px;font-weight:700;color:#14161a;margin-left:-6px}.ci svg{width:15px;height:15px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--plane);border-radius:12px;padding:3px}
@@ -1008,12 +1018,14 @@ function fillList(){
 }
 // deslizar para o lado nos movimentos
 (()=>{let row=null,x0=0,y0=0,dx=0,drag=false,open=null;const W=152;
-  const closeOpen=()=>{if(open){open.style.transform='';open.classList.remove('op');open=null}};
+  const hideAct=r=>setTimeout(()=>{if(!r.classList.contains('op')&&r!==row)r.parentNode&&r.parentNode.classList.remove('swp')},260);
+  const closeOpen=()=>{if(open){const r=open;r.style.transform='';r.classList.remove('op');open=null;hideAct(r)}};
   document.addEventListener('pointerdown',e=>{const r=e.target.closest('#list .sw>.tx');if(!r){if(open&&!e.target.closest('.swa'))closeOpen();return}if(open&&open!==r)closeOpen();row=r;x0=e.clientX;y0=e.clientY;dx=0;drag=false},{passive:true});
   document.addEventListener('pointermove',e=>{if(!row)return;const mx=e.clientX-x0,my=e.clientY-y0;if(!drag){if(Math.abs(mx)>10&&Math.abs(mx)>Math.abs(my)*1.4)drag=true;else if(Math.abs(my)>10){row=null;return}else return}
-    const base=row===open?-W:0;dx=Math.min(0,Math.max(-W-30,base+mx));row.style.transition='none';row.style.transform=`translateX(${dx}px)`},{passive:true});
+    const base=row===open?-W:0;dx=Math.min(0,Math.max(-W-30,base+mx));row.parentNode.classList.add('swp');row.style.transition='none';row.style.transform=`translateX(${dx}px)`},{passive:true});
   document.addEventListener('pointerup',()=>{if(!row)return;const r=row;row=null;r.style.transition='';if(!drag)return;r.dataset.dragged='1';setTimeout(()=>{delete r.dataset.dragged},50);
-    if(dx<-W/2){r.style.transform=`translateX(${-W}px)`;r.classList.add('op');open=r}else{r.style.transform='';r.classList.remove('op');if(open===r)open=null}});
+    if(dx<-W/2){r.style.transform=`translateX(${-W}px)`;r.classList.add('op');open=r}else{r.style.transform='';r.classList.remove('op');if(open===r)open=null;hideAct(r)}});
+  document.addEventListener('pointercancel',()=>{if(!row)return;const r=row;row=null;r.style.transition='';if(r!==open){r.style.transform='';hideAct(r)}else r.style.transform=`translateX(${-W}px)`});
   document.addEventListener('click',e=>{const r=e.target.closest('#list .sw>.tx');if(r&&(r.dataset.dragged||r.classList.contains('op'))){e.stopPropagation();e.preventDefault();if(!r.dataset.dragged)closeOpen()}},true);
 })();
 function catPicker(t){
@@ -1369,18 +1381,22 @@ function txSheet(t){
 }
 function txForm(t0,acc0){
   const ed=!!t0,t=ed?{...t0}:{id:rid(),d:acc0||S.cur===TODAY().slice(0,7)?TODAY():S.cur+'-01',a:0,c:'',n:'',src:'manual',acc:acc0||S.lastAcc||'pessoal'};
-  let sign=t.a>0?1:-1,c=t.c,picked=ed,ac=t.acc||'pessoal';
+  let sign=t.a>0?1:-1,c=t.c,picked=ed,ac=t.acc||'pessoal',allCats=false,showAll=false;
   if(!ed&&!acc(ac).budget)sign=1;
   openSheet(`<div class="ss"><h2>${ed?'Editar movimento':'Novo movimento'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
-  ${S.set.accounts.length>1?'<div class="chips" id="facc" style="margin-top:14px"></div>':''}
   <div class="seg" style="margin-top:14px"><button type="button" data-s="-1" id="sneg">Despesa</button><button type="button" data-s="1" id="spos">Receita</button></div>
-  <label class="f" for="fa">Valor (€)</label><input id="fa" class="amtin" inputmode="decimal" placeholder="0,00" value="${numIn(Math.abs(t.a))}" ${ed?'':'autofocus'}>
+  <label class="f" for="fa" style="text-align:center">Valor (€)</label><input id="fa" class="amtin" inputmode="decimal" placeholder="0,00" value="${numIn(Math.abs(t.a))}" ${ed?'':'autofocus'}>
   <label class="f" for="fn">Descrição</label><input id="fn" value="${esc(t.n)}" placeholder="Ex.: Continente, Supercharger" autocomplete="off">
-  <div id="fcw"><label class="f">Categoria</label><div class="chips" id="fcs"></div></div>
-  <label class="f" for="fnote">Nota (opcional)</label><input id="fnote" value="${esc(t.note||'')}" placeholder="Ex.: sinal da sessão newborn" maxlength="140">
-  <label class="f" for="fd">Data</label><input id="fd" type="date" value="${esc(t.d)}">
+  <div id="fcw"><div class="fl"><label class="f" style="margin:0">Categoria</label><button type="button" class="lk" id="fcall" aria-expanded="false">Ver todas</button></div><div class="chips one" id="fcs"></div></div>
+  <div class="frow2">
+    <div>${S.set.accounts.length>1?`<label class="f">Conta</label><div class="chips one" id="facc"></div>`:''}</div>
+  </div>
+  <label class="f" for="fd">Data</label><div class="dq"><input id="fd" type="date" value="${esc(t.d)}"><button type="button" class="chip" data-dq="0">Hoje</button><button type="button" class="chip" data-dq="1">Ontem</button></div>
+  <details class="more2"${ed&&(t.note||recurring().some(r=>r.key===mkey(t.n)))?' open':''}><summary>Mais opções <span class="note">nota, despesa fixa, logótipo</span></summary>
+  <label class="f" for="fnote">Nota</label><input id="fnote" value="${esc(t.note||'')}" placeholder="Ex.: sinal da sessão newborn" maxlength="140">
   <label class="ck"><input type="checkbox" id="frec"${recurring().some(r=>r.key===mkey(t.n))?' checked':''}> Despesa fixa mensal (repete todos os meses)</label>
-  <label class="f" for="fw">Site do comerciante, para o logótipo (opcional)</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
+  <label class="f" for="fw">Site do comerciante, para o logótipo</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
+  </details>
   ${ed&&(ATM(t.n)||t.c==='levant'||findTx('atm-'+t.id))&&t.a<0&&t.acc!=='numerario'&&S.set.accounts.some(a=>a.id==='numerario')?(()=>{const sv=!!findTx('atm-'+t.id);return `<div class="card" style="margin-top:14px"><b>Objetivo do levantamento</b><div class="seg" style="margin-top:10px" role="group" aria-label="Objetivo do levantamento"><button type="button" data-atm="buy" aria-pressed="${!sv}">Compras</button><button type="button" data-atm="save" aria-pressed="${sv}">Poupança</button></div><p class="note" style="margin:8px 0 0">${sv?'Conta como transferência para o Numerário: não entra nas despesas.':'Conta como despesa em dinheiro (categoria Levantamentos).'}</p></div>`})():''}
   <p class="note over" id="ferr" role="alert"></p>
   <div class="actions">${ed?'<button class="btn d" id="fdel">Apagar</button><button class="btn g" id="fdup">Duplicar</button>':''}<button class="btn y" id="fok">Guardar</button></div>`,el=>{
@@ -1391,16 +1407,22 @@ function txForm(t0,acc0){
     const fn=el.querySelector('#fn'),frec=el.querySelector('#frec');frec.addEventListener('change',()=>{frec.dataset.touched='1'});fn.addEventListener('input',()=>{if(!frec.dataset.touched)frec.checked=recurring().some(r=>r.key===mkey(fn.value))});
     const paint=()=>{
       const A=acc(ac),fa=el.querySelector('#facc');
-      if(fa)fa.innerHTML=S.set.accounts.map(x=>`<button type="button" class="chip" data-ac="${esc(x.id)}" aria-pressed="${x.id===ac}"><span class="dot" style="background:${ACC_COL[x.type]}"></span>${esc(x.name)}</button>`).join('');
+      if(fa){const main=S.set.accounts.filter(x=>x.budget||x.id===ac),rest=S.set.accounts.filter(x=>!main.includes(x));
+        fa.innerHTML=main.map(x=>`<button type="button" class="chip" data-ac="${esc(x.id)}" aria-pressed="${x.id===ac}"><span class="dot" style="background:${x.id==='conjunta'?'#c9a7e8':ACC_COL[x.type]}"></span>${esc(x.name)}</button>`).join('')+(rest.length?(showAll?rest.map(x=>`<button type="button" class="chip" data-ac="${esc(x.id)}" aria-pressed="false"><span class="dot" style="background:${ACC_COL[x.type]}"></span>${esc(x.name)}</button>`).join(''):`<button type="button" class="chip" id="faccm">Outra conta ▾</button>`):'')}
       el.querySelector('#sneg').textContent=A.budget?'Despesa':'Retirar';el.querySelector('#spos').textContent=A.budget?'Receita':'Depositar';
       el.querySelector('#fcw').hidden=!A.budget;if(!A.budget){c='transf'}
       el.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===sign)));
       const list=S.set.cats.filter(k=>sign<0?k.kind!=='inc':k.kind!=='exp');
       if(!list.some(k=>k.id===c))c=(list.find(k=>k.id===(sign<0?'outros':'outros-r'))||list[0]||{}).id;
-      el.querySelector('#fcs').innerHTML=list.map(k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="ci" style="background:${hex(k.color)}">${catSvg(k)}</span>${esc(k.name)}</button>`).join('');
+      const used={};for(const k of [0,1,2].map(i=>shiftYm(TODAY().slice(0,7),-i)))for(const x of S.months[k]||[])used[x.c]=(used[x.c]||0)+1;
+      const show=allCats?list:[...list.filter(k=>k.id===c),...list.filter(k=>k.id!==c).sort((a,b)=>(used[b.id]||0)-(used[a.id]||0)).slice(0,5)];
+      const fcs=el.querySelector('#fcs');fcs.classList.toggle('one',!allCats);fcs.innerHTML=show.map(k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="ci" style="background:${hex(k.color)}">${catSvg(k)}</span>${esc(k.name)}</button>`).join('');
+      const fca=el.querySelector('#fcall');fca.textContent=allCats?'Mostrar menos':'Ver todas ('+list.length+')';fca.setAttribute('aria-expanded',allCats);
     };
     paint();
-    el.addEventListener('click',e=>{const ax=e.target.closest('[data-ac]');if(ax){ac=ax.dataset.ac;if(acc(ac).budget&&c==='transf'&&!ed)c='';paint();return}const s=e.target.closest('[data-s]');if(s){sign=+s.dataset.s;if(!picked){const g=autoCat(fn.value,sign);if(g)c=g}paint();return}const ch=e.target.closest('[data-c]');if(ch){c=ch.dataset.c;picked=true;paint()}});
+    el.addEventListener('click',e=>{if(e.target.closest('#fcall')){allCats=!allCats;paint();return}if(e.target.closest('#faccm')){showAll=true;paint();return}
+      const dq=e.target.closest('[data-dq]');if(dq){el.querySelector('#fd').value=new Date(Date.now()-dq.dataset.dq*864e5-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);return}
+      const ax=e.target.closest('[data-ac]');if(ax){ac=ax.dataset.ac;if(acc(ac).budget&&c==='transf'&&!ed)c='';paint();return}const s=e.target.closest('[data-s]');if(s){sign=+s.dataset.s;if(!picked){const g=autoCat(fn.value,sign);if(g)c=g}paint();return}const ch=e.target.closest('[data-c]');if(ch){c=ch.dataset.c;picked=true;paint()}});
     fn.addEventListener('input',()=>{if(picked)return;const g=autoCat(fn.value,sign);if(g&&g!==c){c=g;paint()}});
     let dupOk=false;
     el.querySelector('#fok').onclick=()=>{
