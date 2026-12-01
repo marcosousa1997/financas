@@ -133,7 +133,7 @@ label.f{display:block;font-size:13px;color:var(--mute);margin:14px 0 6px}
 .hq[aria-expanded=true]{border-color:var(--acc);color:var(--acct);background:var(--accbg)}
 .tip{position:absolute;z-index:30;max-width:300px;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.45;box-shadow:0 12px 32px rgba(0,0,0,.3);animation:pop .18s cubic-bezier(.2,.8,.2,1)}
 @keyframes pop{from{opacity:0;transform:translateY(-4px) scale(.97)}}
-.acards{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px;scroll-snap-type:x mandatory}.acards::-webkit-scrollbar{display:none}
+.acards{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px;scroll-snap-type:x mandatory;scroll-padding-inline:16px}.acards::-webkit-scrollbar{display:none}
 .acard{flex:0 0 auto;min-width:116px;text-align:left;border-radius:20px;border:1.5px solid var(--line);background:var(--card);padding:11px 14px;cursor:pointer;scroll-snap-align:start;box-shadow:var(--shadow);transition:border-color .25s,transform .15s}
 .acard[aria-selected=true]{border-color:var(--acc)}
 .acard .an{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--mute)}.acard[aria-selected=true] .an{color:var(--acct)}
@@ -184,8 +184,8 @@ button:active,.btn:active,.tx:active,.acard:active{transform:scale(.97)}.fab:act
 .atile .ic{width:36px;height:36px}.atile .an{font-size:14px;font-weight:500;margin-top:8px}.atile b{font-family:'Plus Jakarta Sans',Inter,sans-serif;font-size:20px;font-weight:700;white-space:nowrap}
 
 /* Análises 2.0 */
-.hls{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px;scroll-snap-type:x mandatory}.hls::-webkit-scrollbar{display:none}
-.hl{flex:0 0 220px;border-radius:22px;padding:14px;background:var(--plane);scroll-snap-align:start;display:flex;flex-direction:column;gap:2px}
+.hls{display:flex;align-items:stretch;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px;scroll-snap-type:x proximity;scroll-padding-inline:16px}.hls::after{content:'';flex:0 0 6px}.hls::-webkit-scrollbar{display:none}
+.hl{flex:0 0 220px;box-sizing:border-box;align-self:stretch;border-radius:22px;padding:14px;background:var(--plane);scroll-snap-align:start;display:flex;flex-direction:column;gap:2px}
 .hl.w{background:var(--accbg)}.hl.g{background:color-mix(in srgb,var(--good) 14%,var(--card))}
 .hl b{font-size:14px;font-weight:600;margin-top:8px}.hl>span{font-size:13px;color:var(--mute)}
 .hli{width:32px;height:32px;border-radius:10px;display:grid;place-items:center}.hli svg{width:17px;height:17px;fill:none;stroke:#1f1b16;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -869,8 +869,8 @@ function vAnalises(){
   const T=months.reduce((o,k)=>{const x=totals(k);o.inc+=x.inc;o.spent+=x.spent;return o},{inc:0,spent:0}),left=T.inc-T.spent,rate=T.inc>0?left/T.inc*100:null;
   const nMon=months.filter(k=>(S.months[k]||[]).length).length||1;
   // desvios (só no modo mês)
-  const grp={};for(const c of S.set.cats)if(c.kind==='exp')grp[c.id]=c.group;const gs=ym=>{const o={};for(const t of S.months[ym]||[])if(inScope(t)&&isSpend(t)){const g=grp[t.c]||'Outros';o[g]=(o[g]||0)-t.a}return o};
-  const now=gs(S.cur),pv=[1,2,3].map(i=>gs(shiftYm(S.cur,-i))).filter(o=>Object.keys(o).length);
+  const grp={};for(const c of S.set.cats)if(c.kind==='exp')grp[c.id]=c.group;const accIn=ym=>new Set((S.months[ym]||[]).filter(t=>accOf(t).budget).map(t=>t.acc||'pessoal'));const pms=[1,2,3].map(i=>shiftYm(S.cur,-i)).filter(k=>accIn(k).size);const common=[...accIn(S.cur)].filter(a=>pms.every(k=>accIn(k).has(a)));const gs=ym=>{const o={};for(const t of S.months[ym]||[])if(inScope(t)&&isSpend(t)&&common.includes(t.acc||'pessoal')){const g=grp[t.c]||'Outros';o[g]=(o[g]||0)-t.a}return o};
+  const now=gs(S.cur),pv=pms.map(k=>gs(k)).filter(o=>Object.keys(o).length);
   const dev=per==='m'&&pv.length?Object.keys({...now,...Object.assign({},...pv)}).map(g=>{const avg=pv.reduce((s,o)=>s+(o[g]||0),0)/pv.length,v=now[g]||0;return{g,v,avg,d:v-avg}}).filter(x=>x.avg>0&&Math.abs(x.d)>=20&&Math.abs(x.d)/x.avg>=.3).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,5):[];
   // pequenos
   let st=0,sn=0;for(const t of mt)if(-t.a<5){st-=t.a;sn++}
