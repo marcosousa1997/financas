@@ -1,6 +1,6 @@
 // Guarda a app para abrir sem internet. Os dados do Supabase nunca passam pela cache.
-const V = 'financas-v45';
-const SHELL = ['./', './index.html', './novo.html', './icon-novo-180.png', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
+const V = 'financas-v46';
+const SHELL = ['./', './index.html', './novo.html', './manifest-novo.webmanifest', './icon-novo-180.png', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

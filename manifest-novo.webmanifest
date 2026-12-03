@@ -1,0 +1,16 @@
+{
+  "id": "novo-movimento",
+  "name": "Novo movimento",
+  "short_name": "Novo movimento",
+  "lang": "pt-PT",
+  "start_url": "./novo.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4efe7",
+  "theme_color": "#f4efe7",
+  "icons": [
+    {"src": "icon-novo-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-novo-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-novo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
