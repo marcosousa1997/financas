@@ -1649,7 +1649,12 @@ function restoreSheet(){
 }
 
 const VIEWS=['inicio','movimentos','contas','ajustes','analises'],TITLES={inicio:'Início',movimentos:'Movimentos',contas:'Contas',ajustes:'Ajustes',analises:'Análises'};
-function route(){const h=location.hash.slice(1).replace(/^objetivos$/,'contas'),v=VIEWS.includes(h)?h:'inicio',changed=v!==S.view;S.view=v;render();if(changed)window.scrollTo(0,0)}
+// Atalho "novo movimento": abrir o endereço com #novo (ou ?novo) abre logo o formulário, sem passar pelo início
+let wantNew=/[?&]novo(=|&|$)/.test(location.search)||location.hash==='#novo';
+function route(){const nw=wantNew||location.hash==='#novo';wantNew=false;
+  if(nw)history.replaceState(null,'',location.pathname+'#inicio');
+  const h=location.hash.slice(1).replace(/^objetivos$/,'contas'),v=VIEWS.includes(h)?h:'inicio',changed=v!==S.view;S.view=v;render();if(changed)window.scrollTo(0,0);
+  if(nw&&ready)setTimeout(()=>{txForm()},0)}
 function setMode(m){try{localStorage.setItem('fin2.mode',m)}catch(e){}const r=document.documentElement;if(m==='light'||m==='dark')r.dataset.theme=m;else delete r.dataset.theme;
   const mt=document.querySelectorAll('meta[name=theme-color]');if(mt.length===2){mt[0].content=m==='dark'?'#0b0d10':'#f6f7f9';mt[1].content=m==='light'?'#f6f7f9':'#0b0d10'}}
 let lastRk='',lastView='',lastBal=null;
