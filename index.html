@@ -1494,13 +1494,14 @@ function txForm(t0,acc0){
       el.querySelector('#sneg').textContent=A.budget?'Despesa':'Retirar';el.querySelector('#spos').textContent=A.budget?'Receita':'Depositar';
       el.querySelector('#fcw').hidden=!A.budget;if(!A.budget){c='transf'}
       el.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===sign)));
-      const list=S.set.cats.filter(k=>sign<0?k.kind!=='inc':k.kind!=='exp');
+      const list=sign<0?S.set.cats.filter(k=>k.kind!=='inc'):[...S.set.cats.filter(k=>k.kind!=='exp'),...S.set.cats.filter(k=>k.kind==='exp')]; // entradas: receitas, depois reembolsos (categorias de despesa, descontam no gasto)
       if(!list.some(k=>k.id===c))c=(list.find(k=>k.id===(sign<0?'outros':'outros-r'))||list[0]||{}).id;
       const used={};for(const k of [0,1,2].map(i=>shiftYm(TODAY().slice(0,7),-i)))for(const x of S.months[k]||[])used[x.c]=(used[x.c]||0)+1;
-      const show=allCats?list:[...list.filter(k=>k.id===c),...list.filter(k=>k.id!==c).sort((a,b)=>(used[b.id]||0)-(used[a.id]||0)).slice(0,5)];
+      const show=allCats?list:[...list.filter(k=>k.id===c),...list.filter(k=>k.id!==c&&(sign<0||k.kind!=='exp')).sort((a,b)=>(used[b.id]||0)-(used[a.id]||0)).slice(0,5)];
       const chip=k=>`<button type="button" class="chip" data-c="${esc(k.id)}" aria-pressed="${k.id===c}"><span class="ci" style="background:${hex(k.color)}">${catSvg(k)}</span>${esc(k.name)}</button>`;
       const fcs=el.querySelector('#fcs');fcs.classList.toggle('one',!allCats);
-      fcs.innerHTML=allCats?[...new Set(list.map(k=>k.kind==='exp'?(k.group||k.name):k.kind==='inc'?'Receitas':'Fora dos totais'))].map(g=>`<div class="cgl">${esc(g)}</div>`+list.filter(k=>(k.kind==='exp'?(k.group||k.name):k.kind==='inc'?'Receitas':'Fora dos totais')===g).map(chip).join('')).join(''):show.map(chip).join('');
+      const gl=k=>k.kind==='exp'?(sign>0?'Reembolso · ':'')+(k.group||k.name):k.kind==='inc'?'Receitas':'Fora dos totais';
+      fcs.innerHTML=allCats?(sign>0?'<p class="note" style="margin:4px 0">Numa categoria de despesa, a entrada conta como reembolso: desconta no gasto dessa categoria.</p>':'')+[...new Set(list.map(gl))].map(g=>`<div class="cgl">${esc(g)}</div>`+list.filter(k=>gl(k)===g).map(chip).join('')).join(''):show.map(chip).join('');
       const fca=el.querySelector('#fcall');fca.textContent=allCats?'Mostrar menos':'Ver todas ('+list.length+')';fca.setAttribute('aria-expanded',allCats);
     };
     paint();
