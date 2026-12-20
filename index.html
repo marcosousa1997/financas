@@ -331,9 +331,12 @@ const ldel=k=>{try{localStorage.removeItem(LS+k)}catch(e){}};
 const txToRow=t=>{const r={id:t.id,date:t.d,amount:t.a,category:t.c||'',description:t.n||'',source:t.src||'manual',account:t.acc||'pessoal'};if(t.note)r.note=t.note;return r};
 const rowToTx=r=>({id:r.id,d:r.date,a:+r.amount,c:r.category||'',n:r.description||'',src:r.source||'manual',acc:r.account||'pessoal',note:r.note||''});
 const allTx=()=>Object.values(S.months).flat();
-let OB={g:0,tx:{},set:0};      // alterações por enviar: tx[id]={op,g}, set=geração
+let OB={g:0,tx:{},set:0};      // alterações por enviar: tx[id]={op,g}, set=geração, lg[chave]=geração (logótipos escolhidos)
+let LOGOS_IMG={};               // chave do comerciante -> imagem escolhida (JPEG 128 px em data URL), tabela merchant_logos
+const isLogoImg=v=>typeof v==='string'&&v.length<200000&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
 let synced={};                  // id -> linha conhecida no servidor (JSON)
-function persist(){if(!session)return;lset('cache',{uid:session.user.id,email:session.user.email||'',set:S.set,tx:allTx()});lset('outbox',OB)}
+function persist(){if(!session)return;lset('cache',{uid:session.user.id,email:session.user.email||'',set:S.set,tx:allTx(),li:LOGOS_IMG});lset('outbox',OB)}
+function setLogoImg(k,img){if(!k||k.length<3)return;if(img)LOGOS_IMG[k]=img;else delete LOGOS_IMG[k];(OB.lg=OB.lg||{})[k]=++OB.g;persist();updateSync();flushSoon()}
 function save(k){
   if(k==='settings')OB.set=++OB.g;
   else{
@@ -343,7 +346,7 @@ function save(k){
   }
   persist();updateSync();flushSoon();
 }
-const pending=()=>Object.keys(OB.tx).length+(OB.set?1:0);
+const pending=()=>Object.keys(OB.tx).length+(OB.set?1:0)+Object.keys(OB.lg||{}).length;
 const syncText=()=>{const p=pending();return syncState==='erro'&&p?`${p} alteraç${p>1?'ões':'ão'} por enviar ao servidor (ficam guardadas neste dispositivo)${lastErr?'. Erro: '+lastErr:''}.`:p?'A sincronizar…':'Tudo sincronizado.'};
 function updateSync(){const el=$('#sync');if(el)el.textContent=syncText()}
 let flushing=false,flushT;
@@ -362,6 +365,11 @@ async function flush(){
     await send(ups.filter(r=>!('note' in r)));await send(ups.filter(r=>'note' in r));
     for(let i=0;i<dels.length;i+=200){const{error}=await sb.from('transactions').delete().in('id',dels.slice(i,i+200));if(error)throw error}
     if(snapSet){const{error}=await sb.from('user_settings').upsert({user_id:uid,data:S.set});if(error)throw error}
+    const snapLg={...(OB.lg||{})},lks=Object.keys(snapLg);
+    if(lks.length){const ups=lks.filter(k=>LOGOS_IMG[k]).map(k=>({user_id:uid,k,img:LOGOS_IMG[k]})),dl=lks.filter(k=>!LOGOS_IMG[k]);
+      if(ups.length){const{error}=await sb.from('merchant_logos').upsert(ups);if(error)throw /merchant_logos/.test(error.message||'')?new Error('falta criar a tabela merchant_logos no Supabase'):error}
+      if(dl.length){const{error}=await sb.from('merchant_logos').delete().in('k',dl);if(error)throw error}
+      for(const k of lks)if(OB.lg[k]===snapLg[k])delete OB.lg[k]}
     for(const id in snap)if(OB.tx[id]&&OB.tx[id].g===snap[id].g)delete OB.tx[id];
     if(snapSet&&OB.set===snapSet)OB.set=0;
     syncState='ok';lastErr=missing?'A base de dados não tem a coluna '+missing+': os movimentos foram guardados sem essa informação. Corre o SQL em falta no Supabase.':'';if(missing)syncState='aviso';
@@ -482,7 +490,7 @@ function migrate5(){
 async function pull(){
   if(pulling||!sb||!session)return;pulling=true;
   try{
-    const[st,rows]=await Promise.all([sb.from('user_settings').select('data').maybeSingle(),fetchAll()]);
+    const[st,rows,lgr]=await Promise.all([sb.from('user_settings').select('data').maybeSingle(),fetchAll(),sb.from('merchant_logos').select('k,img')]);
     if(st.error)throw st.error;
     const server=rows.map(rowToTx);synced={};for(const t of server)synced[t.id]=JSON.stringify(txToRow(t));
     const localById=new Map(allTx().map(t=>[t.id,t]));
@@ -490,6 +498,7 @@ async function pull(){
     for(const id in OB.tx)if(OB.tx[id].op==='up'&&localById.has(id))merged.push(localById.get(id));
     const keepLocalSet=(OB.set&&S.set)||(!st.data&&S.set&&ready);
     applyData(keepLocalSet?S.set:(st.data&&st.data.data),merged);
+    if(lgr&&!lgr.error){const m={};for(const r of lgr.data||[])if(isLogoImg(r.img))m[r.k]=r.img;for(const k in OB.lg||{}){if(LOGOS_IMG[k])m[k]=LOGOS_IMG[k];else delete m[k]}LOGOS_IMG=m}
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
     migrate();migrate3();migrate4();migrate5();migrate6();migrate7();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);
   }catch(e){
@@ -514,14 +523,14 @@ function showLogin(msg){
       const{data,error}=await sb.auth.signInWithPassword({email,password});
       if(error||!data.session){err.textContent=/invalid/i.test(error&&error.message||'')?'Email ou password errados.':'Não consegui entrar ('+(error&&error.message||'sem resposta')+').';return}
       session=data.session;document.body.classList.remove('out');
-      const c=lget('cache');if(c&&c.uid&&c.uid!==session.user.id){ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0}}
+      const c=lget('cache');if(c&&c.uid&&c.uid!==session.user.id){ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};LOGOS_IMG={}}
       await pull();
     }finally{go.disabled=false}
   });
 }
 async function logout(){
   try{if(sb)await sb.auth.signOut()}catch(e){}
-  session=null;ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};synced={};S.months={};showLogin('Sessão terminada.');
+  session=null;ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};LOGOS_IMG={};synced={};S.months={};showLogin('Sessão terminada.');
 }
 function fix(st){
   const d={v:1,cats:DEF_CATS.map(c=>({...c,group:DEF_GROUP[c.id]||c.name})),goals:[],rules:{},logos:{},aliases:{},noLogo:{},recurring:{},notRecurring:{},months:[],accounts:DEF_ACC.map(a=>({...a}))};
@@ -541,7 +550,7 @@ function fix(st){
 function cleanTx(t){if(!t)return null;const d=parseDate(t.d),a=+t.a;if(!d||!isFinite(a))return null;return{id:String(t.id||rid()),d,a,c:String(t.c||''),n:String(t.n||'').slice(0,140),src:['csv','bank'].includes(t.src)?t.src:'manual',acc:String(t.acc||'pessoal'),note:String(t.note||'').slice(0,140)}}
 async function boot(){
   const c=lget('cache'),ob=lget('outbox');
-  if(ob&&ob.tx)OB={g:+ob.g||0,tx:ob.tx,set:+ob.set||0};
+  if(ob&&ob.tx)OB={g:+ob.g||0,tx:ob.tx,set:+ob.set||0,lg:ob.lg&&typeof ob.lg==='object'?ob.lg:{}};
   if(window.supabase&&window.supabase.createClient){
     sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'fin-auth'}});
     try{const{data}=await sb.auth.getSession();session=data.session}catch(e){}
@@ -550,6 +559,7 @@ async function boot(){
   if(c&&c.uid&&(!session||session.user.id===c.uid)&&(session||!sb)){
     if(!session)session={user:{id:c.uid,email:c.email}};
     applyData(c.set,c.tx);
+    if(c.li&&typeof c.li==='object')LOGOS_IMG=Object.fromEntries(Object.entries(c.li).filter(([k,v])=>isLogoImg(v)));
     for(const t of allTx())if(!OB.tx[t.id])synced[t.id]=JSON.stringify(txToRow(t));
     ready=true;route();
   }
@@ -821,7 +831,15 @@ const logoCands=d=>{const c=[d];if(!/^www\d*\./.test(d))c.push('www.'+d);const p
 window.logoFb=(img,ok)=>{if(ok&&img.naturalWidth>16){img.style.visibility='visible';return}
   const c=logoCands(img.dataset.d),n=(+img.dataset.st||0)+1;if(n>=c.length){img.remove();return}img.dataset.st=n;img.src=favUrl(c[n])};
 const logoImg=(d,attrs='')=>`<img src="${favUrl(d)}" data-d="${esc(d)}" alt="" loading="lazy" style="visibility:hidden" onload="logoFb(this,1)" onerror="logoFb(this,0)" ${attrs}>`;
-const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}${d?logoImg(d):''}</span>`};
+function imgKey(n){const k=ruleKey(n);if(k&&LOGOS_IMG[k])return k;const s=norm(n);for(const key in LOGOS_IMG)if(key.length>2&&s.includes(' '+key))return key;return ''}
+const imgFor=n=>LOGOS_IMG[imgKey(n)]||'';
+// Imagem escolhida pelo utilizador -> JPEG 128 px (quase quadrada: recorta ao centro; senão cabe inteira com fundo branco)
+function readLogo(file){return new Promise((res,rej)=>{if(!file)return rej(new Error('Nenhuma imagem escolhida.'));const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{try{const Z=128,w0=im.naturalWidth,h0=im.naturalHeight;if(!w0||!h0)throw new Error('Imagem vazia.');const cv=document.createElement('canvas');cv.width=cv.height=Z;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,Z,Z);x.imageSmoothingQuality='high';
+    const ar=w0/h0;if(ar>.75&&ar<1.34){const m=Math.min(w0,h0);x.drawImage(im,(w0-m)/2,(h0-m)/2,m,m,0,0,Z,Z)}else{const r=Math.min(Z/w0,Z/h0),w=w0*r,h=h0*r;x.drawImage(im,(Z-w)/2,(Z-h)/2,w,h)}
+    res(cv.toDataURL('image/jpeg',.85))}catch(e){rej(e)}finally{URL.revokeObjectURL(u)}};
+  im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('Não consegui abrir essa imagem. Experimenta uma foto ou captura de ecrã (JPG ou PNG).'))};im.src=u})}
+const icon=(c,n)=>{const im=imgFor(n);if(im)return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}<img src="${esc(im)}" alt=""></span>`;const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}${d?logoImg(d):''}</span>`};
 // nome legível: o que o utilizador escolheu, senão a descrição do banco arrumada
 const tcase=x=>x.toLowerCase().replace(/(^|[\s\-/(])([a-zà-ÿ])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|A|O|Em|P\/)\b/g,w=>w.toLowerCase());
 function dispName(t){const k=ruleKey(t.n||'');if(k&&S.set.aliases&&S.set.aliases[k])return S.set.aliases[k];let n=String(t.n||'').trim();if(!n)return cat(t.c).name;
@@ -1281,16 +1299,17 @@ function balForm(a){
 }
 function snapInvest(a){const d=TODAY();a.history=(a.history||[]).filter(h=>h.d!==d).concat([{d,v:posVal(a)}]).sort((p,q)=>p.d.localeCompare(q.d)).slice(-120)}
 function noLogoList(){const m={};
-  for(const ym in S.months)for(const t of S.months[ym]){if(t.a>=0||!t.n||t.c==='transf'||t.c==='levant')continue;const k=ruleKey(t.n);if(k.length<3||S.set.noLogo[k]||logoFor(t.n))continue;
+  for(const ym in S.months)for(const t of S.months[ym]){if(t.a>=0||!t.n||t.c==='transf'||t.c==='levant')continue;const k=ruleKey(t.n);if(k.length<3||S.set.noLogo[k]||logoFor(t.n)||imgFor(t.n))continue;
     const e=m[k]=m[k]||{k,n:t.n,c:t.c,d:t.d,cnt:0,v:0};e.cnt++;e.v-=t.a;if(t.d>e.d){e.d=t.d;e.n=t.n;e.c=t.c}}
   return Object.values(m).sort((a,b)=>b.cnt-a.cnt||b.v-a.v)}
 function logoSheet(){
   const L=noLogoList(),fav=d=>logoImg(d,'width="28" height="28"').replace('style="visibility:hidden"','style="visibility:hidden;border-radius:7px"');
   openSheet(`<div class="ss"><h2>Logótipos</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
-  <p class="note">Comerciantes sem logótipo, dos mais frequentes para os menos. Escreve o site (ex.: <b>continente.pt</b>) e o logótipo passa a aparecer em todos os movimentos desse comerciante. Se não tiver site, carrega em <b>Sem site</b> para o tirar da lista.</p>
+  <p class="note">Comerciantes sem logótipo, dos mais frequentes para os menos. Escreve o site (ex.: <b>continente.pt</b>) e o logótipo passa a aparecer em todos os movimentos desse comerciante. Se o site não tiver logótipo, carrega em <b>Escolher imagem</b> e usa uma foto ou captura de ecrã. Se não quiseres nada, <b>Sem site</b> tira-o da lista.</p>
   ${L.length?`<div class="list" id="ll">${L.map(e=>`<div class="lgr" data-lk="${esc(e.k)}" style="padding:10px 0;border-bottom:1px solid var(--line)">
     <div style="display:flex;align-items:center;gap:10px">${icon(cat(e.c),'')}<span style="flex:1;min-width:0"><b style="display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.n)}</b><span class="note">${e.cnt}× · ${eur(e.v)}</span></span></div>
-    <div style="display:flex;gap:6px;margin-top:8px"><input data-lw inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="site.pt" aria-label="Site de ${esc(e.n)}" style="flex:1;min-width:0"><button class="btn y" data-lok style="flex:none;padding-left:14px;padding-right:14px">OK</button><button class="btn g" data-lno style="flex:none;padding-left:12px;padding-right:12px">Sem site</button></div>
+    <div style="display:flex;gap:6px;margin-top:8px"><input data-lw inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="site.pt" aria-label="Site de ${esc(e.n)}" style="flex:1;min-width:0"><button class="btn y" data-lok style="flex:none;padding-left:16px;padding-right:16px">OK</button></div>
+    <div style="display:flex;gap:6px;margin-top:6px"><label class="btn g" style="flex:1 1 0;min-height:40px;padding:0 10px;white-space:nowrap">Escolher imagem<input type="file" accept="image/*" data-limg hidden></label><button class="btn g" data-lno style="flex:1 1 0;min-height:40px;padding:0 10px">Sem site</button></div>
     <p class="note over" data-le role="alert" style="margin:4px 0 0"></p></div>`).join('')}</div>`:'<p class="note">Todos os comerciantes já têm logótipo. 🎉</p>'}`,el=>{
     const done=(r,html)=>{r.innerHTML=html;render()};
     const ok=r=>{const inp=r.querySelector('[data-lw]'),w=inp.value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/.*$/,''),err=r.querySelector('[data-le]');
@@ -1301,6 +1320,10 @@ function logoSheet(){
       if(e.target.closest('[data-lok]'))ok(r);
       else if(e.target.closest('[data-lno]')){S.set.noLogo[r.dataset.lk]=1;save('settings');done(r,`<span class="note">${esc(r.querySelector('b').textContent)} · sem site</span>`)}});
     el.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-lw]')){e.preventDefault();ok(e.target.closest('[data-lk]'))}});
+    el.addEventListener('change',async e=>{if(!e.target.matches('[data-limg]'))return;const r=e.target.closest('[data-lk]'),f=e.target.files&&e.target.files[0];if(!r||!f)return;
+      try{const img=await readLogo(f),nm=r.querySelector('b').textContent;setLogoImg(r.dataset.lk,img);
+        done(r,`<div style="display:flex;align-items:center;gap:10px"><span class="ic" style="width:28px;height:28px;border-radius:7px"><img src="${esc(img)}" alt="" style="border-radius:7px;padding:2px"></span><span style="flex:1;min-width:0"><b style="display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</b><span class="note pos">Imagem guardada</span></span></div>`)}
+      catch(err){r.querySelector('[data-le]').textContent=err.message||'Não consegui usar essa imagem.'}});
   });
 }
 function buyForm(a){
@@ -1483,6 +1506,10 @@ function txForm(t0,acc0){
   <label class="f" for="fnote">Nota</label><input id="fnote" value="${esc(t.note||'')}" placeholder="Ex.: sinal da sessão newborn" maxlength="140">
   <label class="ck"><input type="checkbox" id="frec"${recurring().some(r=>r.key===mkey(t.n))?' checked':''}> Despesa fixa mensal (repete todos os meses)</label>
   <label class="f" for="fw">Site do comerciante, para o logótipo</label><input id="fw" inputmode="url" autocapitalize="none" placeholder="ex.: continente.pt" value="${esc(logoFor(t.n))}">
+  <label class="f">Imagem do logótipo</label>
+  <div style="display:flex;align-items:center;gap:8px"><span id="fimgp"></span><label class="btn g" style="flex:1 1 auto">Escolher imagem<input type="file" accept="image/*" id="fimgf" hidden></label><button type="button" class="btn g" id="fimgx" style="flex:none;padding-left:14px;padding-right:14px">Remover</button></div>
+  <p class="note" style="margin:6px 0 0">Para quando o site não tem logótipo. Fica em todos os movimentos deste comerciante.</p>
+  <p class="note over" id="fimge" role="alert" style="margin:4px 0 0"></p>
   </details>
   ${ed&&(ATM(t.n)||t.c==='levant'||findTx('atm-'+t.id))&&t.a<0&&t.acc!=='numerario'&&S.set.accounts.some(a=>a.id==='numerario')?(()=>{const sv=!!findTx('atm-'+t.id);return `<div class="card" style="margin-top:14px"><b>Objetivo do levantamento</b><div class="seg" style="margin-top:10px" role="group" aria-label="Objetivo do levantamento"><button type="button" data-atm="buy" aria-pressed="${!sv}">Compras</button><button type="button" data-atm="save" aria-pressed="${sv}">Poupança</button></div><p class="note" style="margin:8px 0 0">${sv?'Conta como transferência para o Numerário: não entra nas despesas.':'Conta como despesa em dinheiro (categoria Levantamentos).'}</p></div>`})():''}
   <p class="note over" id="ferr" role="alert"></p>
@@ -1491,7 +1518,13 @@ function txForm(t0,acc0){
       if(sv&&!has){f.t.c='transf';save('m-'+f.ym);const m=mirrorATM(f.t);if(m){(S.months[m.d.slice(0,7)]=S.months[m.d.slice(0,7)]||[]).push(m);ensureMonth(m.d.slice(0,7));save('m-'+m.d.slice(0,7))}toast('Poupança: '+eur(-f.t.a)+' no Numerário')}
       else if(!sv&&has){removeTx('atm-'+t.id);f.t.c='levant';save('m-'+f.ym);toast('Levantamento conta como despesa')}
       closeSheet();render()});
-    const fn=el.querySelector('#fn'),frec=el.querySelector('#frec');frec.addEventListener('change',()=>{frec.dataset.touched='1'});fn.addEventListener('input',()=>{if(!frec.dataset.touched)frec.checked=recurring().some(r=>r.key===mkey(fn.value))});
+    const fn=el.querySelector('#fn'),frec=el.querySelector('#frec');
+    let pickImg;   // undefined = sem alteração, '' = remover, data URL = nova imagem
+    const paintImg=()=>{const cur=pickImg!==undefined?pickImg:imgFor(fn.value);el.querySelector('#fimgp').innerHTML=cur?`<span class="ic"><img src="${esc(cur)}" alt="Logótipo"></span>`:icon(cat(c),pickImg===''?'':fn.value);el.querySelector('#fimgx').hidden=!cur};
+    paintImg();fn.addEventListener('input',()=>{if(pickImg===undefined)paintImg()});
+    el.querySelector('#fimgx').onclick=()=>{pickImg='';el.querySelector('#fimge').textContent='';paintImg()};
+    el.querySelector('#fimgf').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+      try{pickImg=await readLogo(f);el.querySelector('#fimge').textContent=''}catch(err){el.querySelector('#fimge').textContent=err.message||'Não consegui usar essa imagem.'}paintImg();e.target.value=''});frec.addEventListener('change',()=>{frec.dataset.touched='1'});fn.addEventListener('input',()=>{if(!frec.dataset.touched)frec.checked=recurring().some(r=>r.key===mkey(fn.value))});
     const paint=()=>{
       const A=acc(ac),fa=el.querySelector('#facc');
       if(fa){const main=S.set.accounts.filter(x=>x.budget||x.id===ac),rest=S.set.accounts.filter(x=>!main.includes(x));
@@ -1523,6 +1556,7 @@ function txForm(t0,acc0){
       if(!ed&&!dupOk){const dl=findDups(nt);if(dl.length){dupDialog(nt,dl,()=>{dupOk=true;el.querySelector('#fok').click()},()=>{closeSheet();render();toast('Movimento não guardado')},()=>{const f=el.querySelector('#fa');if(f)f.focus()});return}}
       if(ed){const old=removeTx(t.id);if(old&&old.src==='csv'&&old.c!==nt.c&&nt.c){const k=ruleKey(old.n);if(k.length>2){S.set.rules[k]=nt.c;save('settings')}}}
       const w=el.querySelector('#fw').value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/.*$/,''),rk=ruleKey(nt.n);
+      if(pickImg!==undefined){if(pickImg)setLogoImg(rk,pickImg);else{const ok0=imgKey(t.n)||imgKey(nt.n);if(ok0)setLogoImg(ok0,'')}}
       if(rk.length>2&&w!==logoFor(nt.n)){if(/^[a-z0-9.-]+\.[a-z]{2,}$/.test(w)){S.set.logos[rk]=w;save('settings')}else if(!w&&S.set.logos[rk]){delete S.set.logos[rk];save('settings')}}
       if(el.querySelector('#frec').dataset.touched){const rk2=mkey(nt.n),on=el.querySelector('#frec').checked,auto=recurring().find(r=>r.key===rk2&&r.auto);
        if(rk2.length>2&&nt.a<0){if(on&&!auto&&!S.set.recurring[rk2]){S.set.recurring[rk2]={n:nt.n,amount:-nt.a,days:[+nt.d.slice(8)],acc:nt.acc,c:nt.c};delete S.set.notRecurring[rk2];save('settings')}
