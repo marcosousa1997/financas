@@ -812,10 +812,15 @@ const ICON_EXTRA={"contrib":'<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9"
 const ALL_IC={...CAT_IC,...ICON_EXTRA};
 const catSvg=c=>ALL_IC[c.icon||c.id]?`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#14161a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ALL_IC[c.icon||c.id]}</svg>`:esc(c.name.slice(0,1));
 // logótipos: Google (domínio, depois www.), depois DuckDuckGo; o "globo" genérico do Google (16 px) conta como falha
-const LOGO_SRC=[d=>`https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`,d=>`https://www.google.com/s2/favicons?domain=www.${encodeURIComponent(d)}&sz=128`,d=>`https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`];
-window.logoFb=(img,ok)=>{const st=+img.dataset.st||0;if(ok&&(st===LOGO_SRC.length-1||img.naturalWidth>16)){img.style.visibility='visible';return}
-  let n=st+1;if(n===1&&/^www\./.test(img.dataset.d))n=2;if(n>=LOGO_SRC.length){img.remove();return}img.dataset.st=n;img.src=LOGO_SRC[n](img.dataset.d)};
-const logoImg=(d,attrs='')=>`<img src="${LOGO_SRC[0](d)}" data-d="${esc(d)}" alt="" loading="lazy" style="visibility:hidden" onload="logoFb(this,1)" onerror="logoFb(this,0)" ${attrs}>`;
+// Logótipos: tenta o ícone do Google para o site, para www. e para o domínio principal (www3.itau.pt → itau.pt).
+// Se nenhum tiver ícone a sério (o Google devolve um globo de 16 px), fica o ícone da categoria.
+const favUrl=d=>`https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`;
+const logoCands=d=>{const c=[d];if(!/^www\d*\./.test(d))c.push('www.'+d);const p=d.split('.');
+  if(p.length>2){const par=p.slice(1).join('.');if(!/^(com|co|org|net|gov|edu|ac)\.[a-z]{2}$/.test(par)){c.push(par);c.push('www.'+par)}}
+  return [...new Set(c)]};
+window.logoFb=(img,ok)=>{if(ok&&img.naturalWidth>16){img.style.visibility='visible';return}
+  const c=logoCands(img.dataset.d),n=(+img.dataset.st||0)+1;if(n>=c.length){img.remove();return}img.dataset.st=n;img.src=favUrl(c[n])};
+const logoImg=(d,attrs='')=>`<img src="${favUrl(d)}" data-d="${esc(d)}" alt="" loading="lazy" style="visibility:hidden" onload="logoFb(this,1)" onerror="logoFb(this,0)" ${attrs}>`;
 const icon=(c,n)=>{const d=logoFor(n);return `<span class="ic" style="background:${hex(c.color)}">${catSvg(c)}${d?logoImg(d):''}</span>`};
 // nome legível: o que o utilizador escolheu, senão a descrição do banco arrumada
 const tcase=x=>x.toLowerCase().replace(/(^|[\s\-/(])([a-zà-ÿ])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|A|O|Em|P\/)\b/g,w=>w.toLowerCase());
