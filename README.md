@@ -1,36 +1,30 @@
-# Finanças pessoais: instalação
+# Finanças
 
-São cerca de 15 minutos. Fazes tudo uma única vez.
-Se te esqueceres da password: Authentication → Users → o teu utilizador → muda-a lá.
+App pessoal de finanças (PWA). O código está neste repositório e é servido pelo GitHub Pages. Os dados estão no Supabase, no mesmo projeto da app Couple, e cada conta só vê os seus.
 
-## 1. Criar as tabelas no Supabase
-1. No Supabase, abre o teu projeto → **SQL Editor** → **New query**.
-2. Cola todo o conteúdo de `supabase/schema.sql` e carrega em **Run**.
-3. Confirma em **Table Editor**: devem aparecer `transactions` e `user_settings`, ambas com "RLS enabled".
+## Peças
+| Onde | O quê |
+|---|---|
+| `index.html` | A app toda |
+| `sw.js` | Cópia para abrir sem internet e notificações. Muda a versão `V` em cada publicação |
+| `lib/` | Leitor de PDF (pdf.js) e de Excel (SheetJS 0.20.3, a versão sem falhas conhecidas) |
+| `quotes.json`, `scripts/`, `.github/` | Cotações dos investimentos, atualizadas nos dias úteis |
+| `supabase/schema.sql` | Tabelas e permissões. Pode correr mais do que uma vez |
+| `supabase/functions/financas/` | Função do servidor: compras do Apple Pay e notificações |
+| `supabase/cron.sql` | Chama a função de hora a hora para enviar os avisos |
 
-## 2. Criar o teu utilizador
-A app entra com email e password. No plano gratuito, o Supabase não deixa editar os emails sem um servidor de email próprio, por isso o utilizador é criado à mão.
-1. **Authentication → Users → Add user → Create new user**.
-2. Escreve o teu email e uma password forte, marca **Auto Confirm User** e carrega em **Create user**.
-3. **Authentication → Sign In / Providers → Email**: desliga **Allow new users to sign up** e guarda. A partir daqui, mais ninguém consegue criar conta.
+## Instalar de raiz
+1. **Tabelas:** Supabase → SQL Editor → cola `supabase/schema.sql` → Run.
+2. **Função:** Edge Functions → nova função chamada `financas` → cola `supabase/functions/financas/index.ts` → desliga *Verify JWT* → Deploy.
+3. **Avisos:** SQL Editor → cola `supabase/cron.sql` (troca o endereço do projeto) → Run.
+4. **Conta:** Authentication → Users → Add user, com *Auto Confirm User*. Desliga *Allow new users to sign up*.
+5. **App:** em `index.html`, troca o endereço e a chave pública em `PROJ.n`. Publica no GitHub Pages (Settings → Pages → branch `main`).
 
-## 3. Publicar a app no GitHub Pages
-1. No GitHub, cria um repositório novo chamado `financas`. Tem de ser **público** para o GitHub Pages ser gratuito. O código não contém segredos: a chave que lá está é pública por natureza, e as regras do passo 1 é que protegem os dados.
-2. **Add file → Upload files** e arrasta: `index.html`, `sw.js`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` (a pasta `supabase` é opcional).
-3. **Settings → Pages → Build and deployment**: Source = *Deploy from a branch*, Branch = `main`, pasta `/ (root)` → Save.
-4. Passado um minuto, a app fica em `https://O-TEU-UTILIZADOR.github.io/financas/`.
+A chave que está no código é pública por natureza. Quem protege os dados são as permissões do passo 1.
 
-## 4. Primeiro acesso
-Abre o link e entra com o email e a password do passo 2. A sessão fica guardada: só voltas a escrever a password se terminares a sessão.
-
-## 5. Instalar
-- **iPhone:** abre o link no Safari → Partilhar → **Adicionar ao ecrã principal**.
-- **PC:** abre o mesmo link. No Chrome ou no Edge podes usar "Instalar" na barra de endereço.
-
-## 6. Trazer os dados da versão anterior (opcional)
-Na app antiga (dentro do Claude): Ajustes → **Copiar dados**. Na app nova: Ajustes → **Restaurar** → colar → Substituir tudo.
-
-## Notas
-- Sem internet, a app continua a funcionar e as alterações são enviadas quando a ligação voltar. Em Ajustes vês o estado ("Tudo sincronizado").
-- No plano gratuito, o Supabase pausa projetos com pouca atividade durante uma semana. Os dados não se perdem: basta carregar em "Resume project" no painel.
-- Para atualizar a app no futuro, carrega no GitHub o novo `index.html` e aumenta a versão no topo do `sw.js` (`financas-v2`, …).
+## Dia a dia
+- **Instalar no iPhone:** abre o link no Safari → Partilhar → Adicionar ao ecrã principal.
+- **Password esquecida:** Supabase → Authentication → Users → o teu utilizador.
+- **Apple Pay e widgets:** Ajustes → Apple Pay e widgets tem o endereço do atalho e as linhas para o Scriptable.
+- **Sem internet:** a app continua a funcionar e envia as alterações quando a ligação voltar.
+- **Cópias:** uma por semana no servidor (Ajustes → Cópia de segurança), mais as que guardares em ficheiro. O plano gratuito do Supabase não faz cópias próprias.

@@ -169,6 +169,7 @@ body.lock{overflow:hidden}.sheet{overscroll-behavior:contain;outline:none}.dup-b
 .ilk{color:var(--acct);font-weight:600;cursor:pointer;text-decoration:underline}
 .revc{display:flex;align-items:center;gap:12px;width:100%;border:0;text-align:left;cursor:pointer;padding:12px 16px}.revc .chv{margin-left:-4px}
 .rvh{font-size:16px;font-weight:600;margin:20px 0 2px}.rvb{border-top:1px solid var(--line);padding:12px 0}.rvb .btn{min-height:42px;font-size:14px;padding:0 12px}.revc .sl small{white-space:normal}
+.lgs{display:flex;gap:12px;padding:6px 0}.lgn{flex:none;width:26px;height:26px;border-radius:50%;background:var(--sel,var(--line));display:grid;place-items:center;font-size:13px;font-weight:600}.lgs .sl b,.lgs .sl small{white-space:normal;overflow:visible}.lgs .sl small{font-size:13px;line-height:1.4;margin-top:2px}.cod{margin:4px 0 0 38px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);font:12px/1.5 ui-monospace,Menlo,monospace;overflow-x:auto;user-select:all;-webkit-user-select:all}
 /* Movimentos 2.0 */
 .msearch{display:flex;gap:8px;margin-bottom:10px}
 .sbox{flex:1;display:flex;align-items:center;gap:8px;min-height:46px;border-radius:16px;background:var(--card);padding:0 14px;box-shadow:var(--shadow);border:1px solid var(--line)}
@@ -333,8 +334,20 @@ const S={set:null,months:{},cur:TODAY().slice(0,7),view:'inicio',q:'',fc:'',fa:'
 let ready=false,syncState='ok',lastErr='';
 
 /* ---------- armazenamento: o teu Supabase (UE) + cópia local para funcionar offline ---------- */
-const SB_URL='https://vafkqanziaqbytapmzni.supabase.co';
-const SB_KEY='sb_publishable_VMVdWNbA3A7_9QAr91B-gA_KS9cRsbk';
+// n: projeto da Couple, onde os dados vivem agora. a: projeto antigo (partilhado com os jogos); só serve para os trazer.
+const PROJ={n:{url:'https://zvslipelruclvtfjwjqa.supabase.co',key:'sb_publishable_Xfj3jONotavK8c7_Rr9Gdw_8FHRuSqi',sk:'fin-auth2'},
+  a:{url:'https://vafkqanziaqbytapmzni.supabase.co',key:'sb_publishable_VMVdWNbA3A7_9QAr91B-gA_KS9cRsbk',sk:'fin-auth'}};
+const FN=PROJ.n.url+'/functions/v1/financas';
+let PR='n';
+const stored=p=>{try{return !!localStorage.getItem(PROJ[p].sk)}catch(e){return false}};
+const mkClient=p=>window.supabase.createClient(PROJ[p].url,PROJ[p].key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:PROJ[p].sk}});
+async function connect(p,c){PR=p;sb=c||mkClient(p);const me=sb;session=null;try{const{data}=await sb.auth.getSession();if(sb===me)session=data.session}catch(e){}
+  sb.auth.onAuthStateChange((ev,s)=>{if(sb!==me)return;const back=s&&session&&!session.access_token;if(s)session=s;if(back&&ready)setTimeout(()=>flush().then(pull),0);if(ev==='SIGNED_OUT'&&ready&&!leaving)expired()})}
+let leaving=false;
+// a sessão caiu sem a pessoa sair: pede para entrar de novo e guarda o que estava por enviar
+function expired(){session=null;S.months={};closeSheet();showLogin('A sessão terminou. Entra outra vez: o que estava por enviar continua guardado neste dispositivo.')}
+// sem internet a sessão guardada pode não abrir: continua com a cópia local e volta a tentar
+async function live(){if(session&&session.access_token)return true;if(!sb)return false;const{data}=await sb.auth.getSession();if(data&&data.session){session=data.session;return true}return false}
 let sb=null,session=null;
 const LS='fin2.';
 const lget=k=>{try{return JSON.parse(localStorage.getItem(LS+k))}catch(e){return null}};
@@ -348,7 +361,7 @@ let OB={g:0,tx:{},set:0};      // alterações por enviar: tx[id]={op,g}, set=ge
 let LOGOS_IMG={};               // chave do comerciante -> imagem escolhida (JPEG 128 px em data URL), tabela merchant_logos
 const isLogoImg=v=>typeof v==='string'&&v.length<200000&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
 let synced={};                  // id -> linha conhecida no servidor (JSON)
-function persist(){if(!session)return;const o1=lset('outbox',OB),o2=lset('cache',{uid:session.user.id,email:session.user.email||'',base:setBase,set:S.set,tx:allTx(),li:LOGOS_IMG});storFull=!(o1&&o2)}
+function persist(){if(!session)return;const o1=lset('outbox',OB),o2=lset('cache',{p:PR,uid:session.user.id,email:session.user.email||'',base:setBase,set:S.set,tx:allTx(),li:LOGOS_IMG});storFull=!(o1&&o2)}
 function setLogoImg(k,img){if(!k||k.length<3)return;if(img)LOGOS_IMG[k]=img;else delete LOGOS_IMG[k];(OB.lg=OB.lg||{})[k]=++OB.g;persist();updateSync();flushSoon()}
 function save(k){
   if(k==='settings')OB.set=++OB.g;
@@ -400,6 +413,8 @@ async function flush(){
   if(flushing||!sb||!session||!pending())return;
   flushing=true;
   try{
+    if(!await live())throw new Error('sem ligação à tua conta');
+    if(PR==='a'){const{data}=await sb.from('user_settings').select('data').maybeSingle();if(data&&data.data&&data.data.movedTo){jumping=true;setTimeout(jumpNew,0);return}}
     const snap=JSON.parse(JSON.stringify(OB.tx)),snapSet=OB.set,uid=session.user.id,ups=[],dels=[];
     for(const id in snap){const f=snap[id].op==='up'?findTx(id):null;if(f)ups.push({...txToRow(f.t),user_id:uid});else dels.push(id)}
     // se faltar uma coluna na base de dados (SQL por correr), guarda na mesma sem ela e avisa
@@ -426,9 +441,9 @@ function applyData(set,txs){
   for(const t of txs.map(cleanTx).filter(Boolean))(S.months[t.d.slice(0,7)]=S.months[t.d.slice(0,7)]||[]).push(t);
   S.set.months=Object.keys(S.months).sort();
 }
-async function fetchAll(){
+async function fetchAll(c=sb){
   let all=[];
-  for(let from=0;;from+=1000){const{data,error}=await sb.from('transactions').select('*').order('date',{ascending:false}).order('id').range(from,from+999);if(error)throw error;all=all.concat(data||[]);if(!data||data.length<1000)break}
+  for(let from=0;;from+=1000){const{data,error}=await c.from('transactions').select('*').order('date',{ascending:false}).order('id').range(from,from+999);if(error)throw error;all=all.concat(data||[]);if(!data||data.length<1000)break}
   return all;
 }
 let pulling=false;
@@ -561,10 +576,14 @@ function migrate8(){
   st.v=8;save('settings');touched.forEach(ym=>save('m-'+ym));
 }
 async function pull(){
-  if(pulling||!sb||!session)return;pulling=true;
+  if(pulling||moving||jumping||!sb||!session)return;pulling=true;const me=sb;
   try{
+    if(!await live())throw new Error('sem ligação à tua conta');
     const[st,rows,lgr]=await Promise.all([sb.from('user_settings').select('data').maybeSingle(),fetchAll(),sb.from('merchant_logos').select('k,img')]);
+    if(sb!==me)return;   // entretanto mudou de conta
     if(st.error)throw st.error;
+    if(PR==='a'&&st.data&&st.data.data&&st.data.data.movedTo){jumping=true;setTimeout(jumpNew,0);return}
+    if(PR==='n'&&!st.data&&!rows.length&&!ready&&!fresh0){showEmpty();return}
     const server=rows.map(rowToTx);synced={};for(const t of server)synced[t.id]=JSON.stringify(txToRow(t));
     const localById=new Map(allTx().map(t=>[t.id,t]));
     const merged=server.filter(t=>!OB.tx[t.id]);
@@ -574,7 +593,7 @@ async function pull(){
     if(srv&&(setBase||!OB.set))setBase=clone(srv);
     if(lgr&&!lgr.error){const m={};for(const r of lgr.data||[])if(isLogoImg(r.img))m[r.k]=r.img;for(const k in OB.lg||{}){if(LOGOS_IMG[k])m[k]=LOGOS_IMG[k];else delete m[k]}LOGOS_IMG=m}
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
-    migrate();migrate3();migrate4();migrate5();migrate6();migrate7();migrate8();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);
+    migrate();migrate3();migrate4();migrate5();migrate6();migrate7();migrate8();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);setTimeout(sweepOld,1500);
   }catch(e){
     syncState='erro';console.warn('pull',e);
     if(!ready)showLogin('Não consegui ligar ao servidor. Verifica a internet e tenta de novo.');
@@ -582,7 +601,7 @@ async function pull(){
 }
 function showLogin(msg){
   ready=false;document.body.classList.add('out');$('#ttl').textContent='Finanças';$('#mnav').hidden=true;
-  $('#main').innerHTML=`<form class="card" id="lform"><p style="margin-top:0">Entra com o teu email e password. Só precisas de o fazer uma vez em cada dispositivo.</p>
+  $('#main').innerHTML=`<form class="card" id="lform"><p style="margin-top:0">${PR==='a'?'Entra com o email e a password <b>antigos</b> das finanças, para trazer os teus dados.':'Entra com o email e a password da app <b>Couple</b>. Só precisas de o fazer uma vez em cada dispositivo.'}</p>
   <label class="f" for="le">Email</label><input id="le" type="email" autocomplete="username" inputmode="email" value="${esc((lget('cache')||{}).email||'')}">
   <label class="f" for="lp">Password</label><input id="lp" type="password" autocomplete="current-password">
   <p class="note over" id="lerr" role="alert">${esc(msg||'')}</p><div class="actions"><button class="btn y" id="lgo" type="submit">Entrar</button></div></form>`;
@@ -597,14 +616,87 @@ function showLogin(msg){
       const{data,error}=await sb.auth.signInWithPassword({email,password});
       if(error||!data.session){err.textContent=/invalid/i.test(error&&error.message||'')?'Email ou password errados.':'Não consegui entrar ('+(error&&error.message||'sem resposta')+').';return}
       session=data.session;document.body.classList.remove('out');
-      const c=lget('cache');if(c&&c.uid&&c.uid!==session.user.id){ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};LOGOS_IMG={};setBase=null}
+      const c=lget('cache');let same=!!(c&&c.set&&c.uid===session.user.id&&(c.p||'a')===PR);
+      // mesma pessoa, mas os dados mudaram de projeto noutro dispositivo: aproveita o que este ainda não tinha enviado
+      if(c&&c.set&&!same&&PR==='n'&&c.p!=='n'){const{data}=await sb.from('user_settings').select('data').maybeSingle();const mv=data&&data.data&&data.data.moved;same=!!mv&&mv.from===c.uid}
+      if(same)useCache(c);else{ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};LOGOS_IMG={};setBase=null;S.months={}}
+      lset('proj',PR);
       await pull();
     }finally{go.disabled=false}
   });
 }
 async function logout(){
-  try{if(sb)await sb.auth.signOut()}catch(e){}
+  leaving=true;try{if(sb)await sb.auth.signOut()}catch(e){}leaving=false;
+  try{localStorage.removeItem(PROJ.a.sk)}catch(e){}if(PR==='a')await connect('n');lig=null;
   session=null;ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};LOGOS_IMG={};synced={};setBase=null;S.months={};showLogin('Sessão terminada.');
+}
+
+/* ---------- mudança para o projeto da Couple ---------- */
+let moving=false,jumping=false,fresh0=false,sweepAt=0,oldSb=null;
+function useCache(c){setBase=c.base||null;applyData(c.set,c.tx||[]);if(c.li&&typeof c.li==='object')LOGOS_IMG=Object.fromEntries(Object.entries(c.li).filter(([k,v])=>isLogoImg(v)))}
+// outro dispositivo já mudou: passa a usar o projeto novo e pede para entrar
+async function jumpNew(){if(PR!=='a'||moving){jumping=false;return}closeSheet();ready=false;await connect('n');jumping=false;if(session){lset('proj','n');const c=lget('cache');if(c)useCache(c);return pull()}
+  showLogin('As finanças já mudaram para a conta da Couple noutro dispositivo. Entra aqui também: não perdes nada.')}
+function showEmpty(){ready=false;document.body.classList.add('out');$('#ttl').textContent='Finanças';$('#mnav').hidden=true;
+  $('#main').innerHTML=`<div class="card"><h2 style="margin:0 0 6px">Esta conta ainda não tem finanças</h2><p class="note">Se já usavas a app, entra com a conta antiga para trazer tudo. Se é a primeira vez, começa do zero.</p><div class="dupact"><button type="button" class="btn y" id="em1">Trazer os dados antigos</button><button type="button" class="btn g" id="em0">Começar do zero</button></div></div>`;
+  $('#em1').onclick=async()=>{ldel('proj');await connect('a');if(session){lset('proj','a');pull()}else showLogin()};
+  $('#em0').onclick=()=>{ldel('cache');ldel('outbox');OB={g:0,tx:{},set:0};LOGOS_IMG={};setBase=null;fresh0=true;document.body.classList.remove('out');pull()}}
+const rowKey=r=>[r.id,r.date,(+r.amount).toFixed(2),r.category||'',r.description||'',r.source||'',r.account||'',r.note||''].join('\u0001');
+// copia tudo do projeto antigo (sb) para o novo (n), confere linha a linha e só depois passa a usar o novo. Não apaga nada do antigo.
+async function moveAll(n,say){
+  const ns=(await n.auth.getSession()).data.session;if(!ns)throw new Error('A sessão nova expirou. Entra outra vez.');
+  const nu=ns.user.id,ou=session.user.id,o=sb,ok=r=>{if(r.error)throw r.error;return r.data};
+  say('A enviar alterações em falta…');clearTimeout(flushT);while(flushing)await new Promise(r=>setTimeout(r,100));await flush();if(pending())throw new Error('Há alterações deste dispositivo que ainda não foram enviadas. Verifica a internet e tenta de novo.');
+  const has=ok(await n.from('user_settings').select('data').maybeSingle());
+  if(has){const mv=has.data&&has.data.moved;if(mv&&mv.from===ou)return null;if((await fetchAll(n)).length)throw new Error('Esta conta da Couple já tem outras finanças guardadas.')}
+  say('A ler os teus dados…');
+  const rows=await fetchAll(o),st=ok(await o.from('user_settings').select('data').maybeSingle()),lg=ok(await o.from('merchant_logos').select('k,img'))||[];
+  if(!st||!st.data)throw new Error('Não encontrei as tuas definições no projeto antigo.');
+  say(`A guardar ${rows.length} movimentos…`);
+  const mine=rows.map(({updated_at,...r})=>({...r,user_id:nu}));
+  for(let i=0;i<mine.length;i+=500)ok(await n.from('transactions').upsert(mine.slice(i,i+500)));
+  if(lg.length)ok(await n.from('merchant_logos').upsert(lg.map(x=>({...x,user_id:nu}))));
+  say('A conferir…');
+  let back=await fetchAll(n);const want=new Map(rows.map(r=>[r.id,rowKey(r)])),extra=back.filter(r=>!want.has(r.id)).map(r=>r.id);
+  if(extra.length){ok(await n.from('transactions').delete().in('id',extra));back=back.filter(r=>want.has(r.id))}   // restos de uma tentativa que ficou a meio
+  if(back.length!==rows.length||back.some(r=>want.get(r.id)!==rowKey(r)))throw new Error('A cópia não ficou igual ao original. Não mudei nada: tenta de novo.');
+  const at=new Date().toISOString(),sweep=rows.reduce((m,r)=>r.created_at&&r.created_at>m?r.created_at:m,'')||at;
+  ok(await n.from('user_settings').upsert({user_id:nu,data:{...st.data,moved:{from:ou,at,n:rows.length},sweep}}));
+  // a partir daqui a mudança está feita; o resto é complementar
+  try{const bk=ok(await o.from('backups').select('created_at,data').order('created_at',{ascending:false}).limit(8))||[];for(const b of bk)await n.from('backups').insert({user_id:nu,created_at:b.created_at,data:b.data})}catch(e){console.warn('cópias',e)}
+  try{await o.from('user_settings').update({data:{...st.data,movedTo:'couple',movedAt:at}}).eq('user_id',ou)}catch(e){console.warn('marca',e)}
+  return{n:rows.length,sum:rows.reduce((s,r)=>s+Math.round(r.amount*100),0)/100};
+}
+async function adoptNew(n){lset('proj','n');lig=null;oldSb=sb;const u=lget('imp');await connect('n',n);if(u&&session){u.uid=session.user.id;lset('imp',u)}setBase=null;moving=false;await pull()}
+function moveSheet(){
+  openSheet(`<div class="ss"><h2>Mudar as finanças</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
+  <p class="note">Os teus dados passam do projeto dos jogos para o da Couple. Passas a entrar com o login da Couple. Continuam só teus: na Couple não aparecem, e mais ninguém os vê. No projeto antigo não apago nada.</p>
+  <form id="mvf"><div id="mvc1"><label class="f" for="mve">Email da Couple</label><input id="mve" type="email" autocomplete="username" inputmode="email" value="${esc(session&&session.user&&session.user.email||'')}"><label class="f" for="mvp">Password da Couple</label><input id="mvp" type="password" autocomplete="current-password"></div>
+  <p class="note" id="mvs" role="status"></p><p class="note over" id="mverr" role="alert"></p><div class="actions"><button class="btn y" id="mvgo" type="submit">Entrar e mudar</button></div></form>`,el=>{
+    const q=s=>el.querySelector(s),say=t=>{q('#mvs').textContent=t};let n=null;
+    n=mkClient('n');n.auth.getSession().then(({data})=>{if(data.session)q('#mvc1').hidden=true,q('#mvgo').textContent='Mudar agora'}).catch(()=>{});
+    q('#mvf').addEventListener('submit',async e=>{e.preventDefault();if(moving)return;const er=q('#mverr'),go=q('#mvgo');er.textContent='';
+      if(!q('#mvc1').hidden){const email=q('#mve').value.trim(),password=q('#mvp').value;if(!email||!password){er.textContent='Escreve o email e a password.';return}
+        go.disabled=true;say('A entrar…');const{data,error}=await n.auth.signInWithPassword({email,password});go.disabled=false;say('');
+        if(error||!data.session){er.textContent=/invalid/i.test(error&&error.message||'')?'Email ou password errados. São os da app Couple.':'Não consegui entrar ('+(error&&error.message||'sem resposta')+').';return}q('#mvc1').hidden=true}
+      moving=true;go.disabled=true;delete el.parentNode.dataset.dirty;
+      try{const r=await moveAll(n,say);say('A abrir…');await adoptNew(n);
+        const done=r?`${r.n} movimentos copiados e conferidos um a um.`:'Os teus dados já lá estavam; este dispositivo passou a usá-los.';
+        if(el.isConnected)el.innerHTML=`<div class="ss"><h2>Está mudado</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p>${done}</p><p class="note">Falta trocar o endereço do atalho do Apple Pay e dos widgets. Até lá, as compras do atalho antigo continuam a entrar sozinhas quando abres a app neste dispositivo.</p><div class="dupact"><button type="button" class="btn y" id="mvn">Ver o que trocar</button><button type="button" class="btn g" data-x>Mais tarde</button></div>`;
+        else toast('Finanças mudadas: '+done);
+        const nx=q('#mvn');if(nx)nx.onclick=()=>{closeSheet();setTimeout(()=>{location.hash='ajustes';setTimeout(()=>{S.sp='lig';history.pushState({sp:'lig'},'');inSh=false;render();loadLig();scrollTo(0,0)},60)},240)};
+      }catch(err){moving=false;say('');er.textContent=String(err&&err.message||err)+(/^(A cópia|Há|Esta conta|Não encontrei|A sessão)/.test(String(err&&err.message))?'':'. Nada mudou: continuas com os dados onde estavam.');go.disabled=false;go.textContent='Tentar de novo'}})});
+}
+const mvCard=()=>PR!=='a'?'':`<button type="button" class="card revc rise" id="mvc"><span class="sic" style="background:#8fb3c9"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg></span><span class="sl"><b>Mudar para a conta da Couple</b><small>Leva menos de um minuto</small></span><svg class="chv" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`;
+// enquanto o atalho do Apple Pay tiver o endereço antigo, as compras caem no projeto antigo: traz as que apareceram desde a mudança
+async function sweepOld(){
+  const mv=S.set&&S.set.moved;if(PR!=='n'||!ready||!mv||!S.set.sweep||!stored('a')||Date.now()-sweepAt<5*6e4)return;sweepAt=Date.now();
+  if(Date.now()-Date.parse(mv.at)>90*864e5){try{localStorage.removeItem(PROJ.a.sk)}catch(e){}return}
+  try{oldSb=oldSb||mkClient('a');const{data:s}=await oldSb.auth.getSession();if(!s.session||s.session.user.id!==mv.from)return;
+    const{data,error}=await oldSb.from('transactions').select('*').gt('created_at',S.set.sweep).order('created_at').limit(500);if(error)throw error;if(!data||!data.length)return;
+    let n=0;for(const r of data){if(!findTx(r.id)){const t=cleanTx(rowToTx(r));if(t){putTx(t);n++}}S.set.sweep=r.created_at}
+    save('settings');if(n){S.set.apOld=1;save('settings');render();toast(n===1?'1 compra veio do atalho antigo. Troca o endereço em Ajustes.':n+' compras vieram do atalho antigo. Troca o endereço em Ajustes.')}
+  }catch(e){console.warn('projeto antigo',e)}
 }
 // categorias de que a app depende: podem mudar de nome, cor e ícone, mas não podem ser apagadas nem mudar de tipo
 const SYSC=['transf','outros','outros-r','salario','levant'];
@@ -631,24 +723,22 @@ function cleanTx(t){if(!t)return null;const d=parseDate(t.d),a=+t.a;if(!d||!isFi
 async function boot(){
   const c=lget('cache'),ob=lget('outbox');
   if(ob&&ob.tx)OB={g:+ob.g||0,tx:ob.tx,set:+ob.set||0,lg:ob.lg&&typeof ob.lg==='object'?ob.lg:{}};
-  if(window.supabase&&window.supabase.createClient){
-    sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'fin-auth'}});
-    try{const{data}=await sb.auth.getSession();session=data.session}catch(e){}
-    sb.auth.onAuthStateChange((ev,s)=>{if(s)session=s;if(ev==='SIGNED_OUT'&&ready)logout()});
-  }
-  if(c&&c.uid&&(!session||session.user.id===c.uid)&&(session||!sb)){
+  const old=lget('proj')!=='n'&&stored('a');
+  if(window.supabase&&window.supabase.createClient){await connect(old?'a':'n');if(!session&&PR==='a'&&!stored('a'))await connect('n')}   // a sessão antiga acabou: entra-se já no projeto novo
+  else PR=old?'a':'n';
+  const off=!session&&stored(PR);   // sem internet, com sessão guardada
+  if(c&&c.uid&&(session?session.user.id===c.uid:off&&(c.p||'a')===PR)){
     if(!session)session={user:{id:c.uid,email:c.email}};
-    setBase=c.base||null;applyData(c.set,c.tx);
-    if(c.li&&typeof c.li==='object')LOGOS_IMG=Object.fromEntries(Object.entries(c.li).filter(([k,v])=>isLogoImg(v)));
+    useCache(c);
     for(const t of allTx())if(!OB.tx[t.id])synced[t.id]=JSON.stringify(txToRow(t));
     ready=true;route();
   }
   if(!sb){if(!ready)showLogin('Sem ligação à internet.');return}
-  if(!session)return showLogin();
+  if(!session)return showLogin(off?'Sem ligação à internet.':'');
   await pull();
 }
-addEventListener('online',()=>{flush()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready&&sb&&session&&session.access_token)flush().then(pull)});
+addEventListener('online',()=>{if(ready)flush().then(pull)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready&&sb&&session)flush().then(pull)});
 setInterval(()=>{if(pending())flush()},30000);
 
 /* ---------- dados ---------- */
@@ -827,7 +917,7 @@ const lastImp=()=>{const u=lget('imp');return u&&session&&u.uid===session.user.i
 function undoImport(){const u=lastImp();if(!u)return;for(const id of u.ids)removeTx(id);for(const t of u.prev){removeTx(t.id);putTx(t)}
   const A=S.set.accounts.find(a=>a.id===u.acc);if(A){A.anchor=u.anchor;A.number=u.number}ldel('imp');save('settings');render();toast('Importação anulada')}
 let xlsxP=null;
-const loadXLSX=()=>xlsxP||(xlsxP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=()=>{xlsxP=null;rej(new Error('xlsx'))};document.head.append(s)}));
+const loadXLSX=()=>xlsxP||(xlsxP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='lib/xlsx.full.min.js';s.onload=res;s.onerror=()=>{xlsxP=null;rej(new Error('xlsx'))};document.head.append(s)}));
 let pdfP=null;
 const loadPDFJS=()=>pdfP||(pdfP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='lib/pdf.min.js';s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';res()};s.onerror=()=>{pdfP=null;rej(new Error('pdf'))};document.head.append(s)}));
 /* extratos ActivoBank em PDF: o sinal de cada movimento vem da variação do saldo */
@@ -1253,7 +1343,7 @@ function vHome(){
     <div class="bv mv">${eur(balNow)}</div>
     ${!S.ha&&(poup||inv)?`<div class="bs"><span class="mv">+ ${eur(poup)}</span> poupança${inv?` · <span class="mv">${eur(inv)}</span> investido`:''}</div>`:''}
   </section>
-  ${revCard()}
+  ${mvCard()}${revCard()}
   ${BA.length>1?`<div class="acards" role="tablist" aria-label="Conta">${card('','Todas',BA.reduce((s,a)=>s+accBal(a),0),'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>')}${spendAccs().map(a=>card(a.id,a.name,accBal(a),`<i style="background:${a.id==='conjunta'?'#c9a7e8':ACC_COL[a.type]}"></i>`)).join('')}</div>`:''}
   <section class="card rise" style="animation-delay:60ms" aria-label="Gasto do mês">
     <div class="ch"><h3>Gasto em ${MES[m-1]}</h3>${hq('gasto')}${delta!=null&&Math.abs(delta)>=1?`<span class="pill ${delta>0?'bad':'ok'}">${delta>0?'+':''}${Math.round(delta)}% vs ${MC[+pm.slice(5)-1]}</span>`:''}</div>
@@ -1640,6 +1730,26 @@ function vGoals(){
   const g=S.set.goals,tot=g.reduce((s,x)=>s+x.saved,0);
   return (g.length?`<p class="note">Total poupado nos objetivos: <b>${eur(tot)}</b></p>${g.map(goalCard).join('')}`:`<div class="empty"><p>Ainda não tens objetivos. Começa por um destes:</p><div class="chips" style="justify-content:center">${['Fundo de emergência','Bebé','Férias','Próximo carro'].map(n=>`<button class="chip" data-gs="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>`)+`<div class="actions"><button class="btn y" id="ng">Novo objetivo</button></div>`;
 }
+let lig=null;   // endereço do Apple Pay e cartões já vistos
+const WLINES="const SB_URL = '"+PROJ.n.url+"';\nconst SB_KEY = '"+PROJ.n.key+"';";
+const apUrl=()=>FN+'?t='+lig.token;
+let ligP=false;
+async function loadLig(){
+  if(ligP)return;ligP=true;
+  try{let{data,error}=await sb.from('apple_pay').select('token').maybeSingle();if(error)throw error;
+    if(!data){const r=await sb.from('apple_pay').insert({user_id:session.user.id}).select('token').maybeSingle();if(r.error)throw r.error;data=r.data}
+    const cs=await sb.from('fin_cards').select('name').order('name');lig={token:data.token,cards:(cs.data||[]).map(x=>x.name)}}
+  catch(e){lig={err:'Não consegui ler o teu endereço. Verifica a internet e volta a abrir.'}}
+  finally{ligP=false}
+  if(S.sp==='lig')render()}
+async function copyTxt(t,ok){try{await navigator.clipboard.writeText(t);toast(ok)}catch(e){openSheet(`<div class="ss"><h2>Copiar</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note">Seleciona e copia este texto.</p><textarea rows="5" readonly>${esc(t)}</textarea>`)}}
+async function ligAct(k,b){
+  if(k==='copy'&&lig&&lig.token)copyTxt(apUrl(),'Endereço copiado');
+  else if(k==='wid')copyTxt(WLINES,'Linhas copiadas');
+  else if(k==='apok'){delete S.set.apOld;save('settings');render()}
+  else if(k==='new'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: o endereço atual deixa de funcionar';return}
+    const t=crypto.randomUUID(),{error}=await sb.from('apple_pay').update({token:t}).eq('user_id',session.user.id);if(error){toast('Não consegui mudar o endereço');return}lig.token=t;render();toast('Endereço novo pronto a copiar')}
+}
 function vSet(){
   const sp=S.sp||'';
   const exp=S.set.cats.filter(c=>c.kind==='exp'),oth=S.set.cats.filter(c=>c.kind!=='exp'),bud=exp.reduce((s,c)=>s+c.budget,0),rules=[...Object.entries(S.set.rules).map(x=>[...x,'']),...Object.entries(S.set.rulesIn).map(x=>[...x,'in'])];
@@ -1669,6 +1779,18 @@ function vSet(){
     ${nr.length?`<h2>Retiradas por ti</h2><div class="list">${nr.map(k=>`<div class="row"><span class="nm">${esc(k)}</span><button class="btn g" data-nrr="${esc(k)}" style="min-height:36px;padding:0 12px">Voltar a detetar</button></div>`).join('')}</div>`:''}`}
   if(sp==='dados')return back('Cópia de segurança')+`<p class="note">Guarda um ficheiro com todos os dados no iCloud Drive ou no computador. ${S.set.lastBackup?'Última cópia: <b>'+fmtD(S.set.lastBackup)+(S.set.lastBackup.slice(0,4)!==TODAY().slice(0,4)?' '+S.set.lastBackup.slice(0,4):'')+'</b> ('+bkAge()+').':'<b class="over">Ainda não fizeste nenhuma cópia.</b>'} A app lembra-te no Início quando passar uma semana.</p>
   <div class="actions"><button class="btn y" id="bkf">Guardar ficheiro</button></div><div class="actions"><button class="btn g" id="copy">Copiar dados</button><button class="btn g" id="rest">Restaurar</button></div><div class="actions" style="margin-top:8px"><button class="btn g" id="sbk">Cópias automáticas no servidor</button></div>`;
+  if(sp==='lig'){if(!lig){lig={wait:1};setTimeout(loadLig,0)}const L=lig.wait?null:lig,cs=(L&&L.cards)||[],cm=S.set.cardMap||{},lastAP=allTx().filter(t=>t.src==='bank').sort((a,b)=>b.d.localeCompare(a.d))[0];
+    const step=(n,h,b)=>`<div class="lgs"><span class="lgn">${n}</span><span class="sl"><b>${h}</b>${b}</span></div>`;
+    return back('Apple Pay e widgets')+`${S.set.apOld?`<div class="card" style="border:1px solid var(--bad)"><b class="over">O atalho ainda usa o endereço antigo</b><p class="note" style="margin:4px 0 10px">As compras só aparecem aqui quando abres a app neste dispositivo. Troca o endereço para entrarem na hora.</p><button type="button" class="btn g" data-lg="apok">Já troquei</button></div>`:''}
+    <h3 class="sgh">Atalho do Apple Pay</h3><div class="card">${L&&L.err?`<p class="note over">${esc(L.err)}</p>`:!L?'<p class="note">A carregar…</p>':`
+      ${step(1,'Copia o teu endereço','<small>É só teu: quem o tiver consegue registar compras na tua conta. Não o partilhes.</small>')}<div class="actions" style="margin:8px 0 14px 38px"><button type="button" class="btn y" data-lg="copy">Copiar endereço</button></div>
+      ${step(2,'Cola-o no atalho','<small>App Atalhos → Automação → a automação da Carteira → ação “Obter conteúdo do URL” → apaga o endereço e cola o novo.</small>')}
+      ${step(3,'Faz uma compra',`<small>${lastAP?'Última recebida: '+esc(dispName(lastAP))+', '+fmtD(lastAP.d)+'.':'Ainda não recebi nenhuma.'}</small>`)}
+      <button type="button" class="lk" data-lg="new" style="margin:10px 0 0 38px;color:var(--acct)">Gerar um endereço novo</button>`}</div>
+    ${cs.length?`<h3 class="sgh">Cartões</h3><p class="note" style="margin:0 8px 8px">Escolhe a conta de cada cartão. Vale para as próximas compras.</p><div class="list">${cs.map(c=>`<div class="row"><span class="nm">${esc(c)}</span><select data-cm="${esc(c)}" aria-label="Conta de ${esc(c)}" style="width:auto;flex:none"><option value="">Automática</option>${S.set.accounts.filter(a=>a.type!=='invest').map(a=>`<option value="${esc(a.id)}"${cm[c]===a.id?' selected':''}>${esc(a.name)}</option>`).join('')}</select></div>`).join('')}</div>`:''}
+    <h3 class="sgh">Widgets do Scriptable</h3><div class="card">${step(1,'Copia as duas linhas','')}<pre class="cod">${esc(WLINES)}</pre><div class="actions" style="margin:8px 0 14px 38px"><button type="button" class="btn g" data-lg="wid">Copiar linhas</button></div>
+      ${step(2,'Troca-as no script “Finanças”','<small>São as linhas que começam por const SB_URL e const SB_KEY, no início do script.</small>')}
+      ${step(3,'Corre o script uma vez','<small>Pede email e password: usa os da Couple. Os widgets atualizam a seguir.</small>')}</div>`}
   if(sp==='cot'){const ps=S.set.accounts.filter(a=>a.type==='invest').flatMap(a=>(a.positions||[]).map(x=>({a,x})));
     return back('Cotações automáticas')+`<p class="note">Todos os dias úteis, depois do fecho da bolsa, o teu repositório vai buscar as cotações e a app atualiza as posições com ISIN configurado.${lastQuotes?` Última atualização: <b>${esc(new Date(lastQuotes).toLocaleString('pt-PT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</b>.`:''}</p>
     <div class="list">${ps.length?ps.map(({a,x})=>`<button class="tx" data-pe="${esc(a.id)}|${esc(x.id)}">${accIcon(a)}<span class="t"><b>${esc(x.name)}</b><span>${x.isin?esc(x.isin):'sem ISIN'} · ${x.auto?'automática':'manual'}${x.pd?' · '+fmtD(x.pd):''}</span></span><span class="amt">${eur3(x.price)}</span></button>`).join(''):'<p class="empty">Ainda não tens posições.</p>'}</div>`}
@@ -1687,11 +1809,12 @@ function vSet(){
   </div>
   <h3 class="sgh">Dados e segurança</h3><div class="sgrp">
     ${srow('dados',sico('#a3c4a8','<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'),'Cópia de segurança','',bkLine+' · automática semanal')}
+    ${PR==='n'?srow('lig',sico('#c9a7e8','<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18"/>'),'Apple Pay e widgets',S.set.apOld?'<em class="pb">endereço antigo</em>':'','atalho, cartões e Scriptable'):''}
     ${srow('cot',sico('#d6c29a','<path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/>'),'Cotações automáticas','',lastQuotes?'atualizado '+new Date(lastQuotes).toLocaleString('pt-PT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'todos os dias úteis')}
   </div>
   <h3 class="sgh">Aparência</h3><div class="card" style="padding:14px 16px">${`<b>Tema</b><div class="seg s3" style="margin-top:10px">${[['auto','Automático'],['light','Claro'],['dark','Escuro']].map(([k,l])=>`<button type="button" data-mode="${k}" aria-pressed="${md===k}">${l}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">Automático segue o modo claro ou escuro do iPhone.</p>`}
     <label class="tgl"><span>Abrir com valores ocultos</span><input type="checkbox" id="hideopen"${ho?' checked':''}><i></i></label></div>
-  <p class="note" style="text-align:center;margin:22px 0 0">Finanças · os teus dados ficam no teu Supabase (Frankfurt)</p>`;
+  <p class="note" style="text-align:center;margin:22px 0 0">Finanças · os teus dados ficam no teu Supabase (${PR==='a'?'Frankfurt':'Irlanda'})</p>`;
 }
 function txSheet(t){
   const c=cat(t.c),A=accOf(t),k=mkey(t.n),pend=isPend(A,t),fixed=t.a<0&&recurring().some(r=>r.key===k),ym=t.d.slice(0,7);
@@ -1980,9 +2103,11 @@ $('#file').addEventListener('change',e=>{const t=e.target;if(ready&&t.files&&t.f
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-re],#ng,#ncat,[data-gom],[data-nsub],[data-gren],#nlogo,#bkf,#bkn,#sbk,#eye,[data-scroll],#xfer,#smallc,[data-ap],#sgoal,#undoimp,#revc,#moretx,[data-sp],[data-nrx],[data-nrr],[data-fac],[data-clr],#mcat,#mfil,[data-swc],[data-swd],#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-re],#ng,#ncat,[data-gom],[data-nsub],[data-gren],#nlogo,#bkf,#bkn,#sbk,#eye,[data-scroll],#xfer,#smallc,[data-ap],#sgoal,#undoimp,#revc,#mvc,[data-lg],#moretx,[data-sp],[data-nrx],[data-nrr],[data-fac],[data-clr],#mcat,#mfil,[data-swc],[data-swd],#copy,#rest,#logout');if(!b)return;const d=b.dataset;
   if(b.id==='nlogo'){logoSheet();return}
   if(b.id==='revc'){revSheet();return}
+  if(b.id==='mvc'){moveSheet();return}
+  if(d.lg){ligAct(d.lg,b);return}
   if(b.id==='moretx'){nMax+=400;fillList(true);return}
   if(b.id==='undoimp'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: anular';return}undoImport();return}
   if(b.id==='bkf'||b.id==='bkn'){backupFile();return}
@@ -1993,7 +2118,7 @@ main.addEventListener('click',e=>{
   if(d.gom){S.cur=d.gom;render();return}
   if(b.id==='smallc'){if(!e.target.closest('[data-help]'))smallSheet();return}
   if(d.ap){S.ap=d.ap;render();return}
-  if(d.sp!==undefined){if(d.sp){S.sp=d.sp;history.pushState({sp:d.sp},'');inSh=false;render();scrollTo(0,0)}else if(history.state&&history.state.sp)history.back();else{S.sp='';render();scrollTo(0,0)}return}
+  if(d.sp!==undefined){if(d.sp){S.sp=d.sp;history.pushState({sp:d.sp},'');inSh=false;render();if(d.sp==='lig')loadLig();scrollTo(0,0)}else if(history.state&&history.state.sp)history.back();else{S.sp='';render();scrollTo(0,0)}return}
   if(d.nrx){S.set.notRecurring[d.nrx]=1;delete S.set.recurring[d.nrx];save('settings');render();toast('Retirada das despesas fixas');return}
   if(d.nrr){delete S.set.notRecurring[d.nrr];save('settings');render();return}
   if(b.id==='sgoal'){openSheet(`<div class="ss"><h2>Objetivo de poupança</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note">Que parte das receitas queres poupar todos os meses?</p><label class="f" for="sgv">Objetivo (%)</label><input id="sgv" inputmode="numeric" value="${S.set.saveGoal||20}"><div class="actions"><button class="btn y" id="sgok" type="button">Guardar</button></div>`,el=>{el.querySelector('#sgok').onclick=()=>{const v=Math.round(parseNum(el.querySelector('#sgv').value));if(v>=1&&v<=90){S.set.saveGoal=v;save('settings')}closeSheet();render()}});return}
@@ -2037,6 +2162,7 @@ main.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;fillL
 main.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='fc'){S.fc=t.value;fillList()}
+  else if(t.dataset&&t.dataset.cm!==undefined){S.set.cardMap={...(S.set.cardMap||{})};if(t.value)S.set.cardMap[t.dataset.cm]=t.value;else delete S.set.cardMap[t.dataset.cm];save('settings');toast(t.value?`${t.dataset.cm}: conta ${acc(t.value).name}`:'Escolha automática')}
   else if(t.id==='hideopen'){try{localStorage.setItem('fin2.hideOpen',t.checked?'1':'0')}catch(err){}}
   else if(t.id==='theme'){S.theme=t.value;try{localStorage.setItem('fin2.theme',t.value)}catch(err){}render()}
   else if(t.id==='fa'){S.fa=t.value;fillList()}

@@ -1,5 +1,5 @@
--- Finanças pessoais: tabelas e regras de segurança.
--- Corre isto uma vez no Supabase: SQL Editor -> New query -> colar -> Run.
+-- Finanças pessoais: tabelas e regras de segurança (estado atual, tudo num só ficheiro).
+-- Corre isto uma vez no Supabase: SQL Editor -> New query -> colar -> Run. Pode ser repetido sem estragar nada.
 
 -- Movimentos: uma linha por despesa ou receita
 create table if not exists public.transactions (
@@ -9,56 +9,112 @@ create table if not exists public.transactions (
   amount      numeric(12,2) not null,          -- negativo = despesa, positivo = receita
   category    text not null default '',
   description text not null default '',
-  source      text not null default 'manual' check (source in ('manual','csv','bank')),
-  account     text not null default 'pessoal',          -- id da conta (pessoal, conjunta, ...)
+  source      text not null default 'manual' check (source in ('manual','csv','bank')),  -- à mão, extrato, Apple Pay
+  account     text not null default 'pessoal',  -- id da conta (pessoal, conjunta, ...)
+  note        text,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
 create index if not exists transactions_user_date on public.transactions (user_id, date desc);
 
--- Definições: categorias, orçamentos, objetivos e regras automáticas (um registo por utilizador)
+-- Definições: contas, categorias, objetivos, regras automáticas (um registo por utilizador)
 create table if not exists public.user_settings (
   user_id    uuid primary key default auth.uid() references auth.users(id) on delete cascade,
   data       jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
 
+-- Imagens de logótipo escolhidas à mão (JPEG pequeno em base64)
+create table if not exists public.merchant_logos (
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  k          text not null check (length(k) between 3 and 40),
+  img        text not null check (length(img) < 200000 and img like 'data:image/%'),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, k)
+);
+
+-- Cópias automáticas semanais (a app guarda as últimas 8)
+create table if not exists public.backups (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  data       jsonb not null
+);
+create index if not exists backups_user on public.backups (user_id, created_at desc);
+
+-- Apple Pay: link pessoal para a automação dos Atalhos (vê-se e troca-se em Ajustes)
+create table if not exists public.apple_pay (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  token   uuid not null default gen_random_uuid()
+);
+
+-- Notificações: um registo por dispositivo, e o que já foi enviado
+create table if not exists public.fin_push (
+  endpoint   text primary key,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  sub        jsonb not null,
+  device     text not null default '',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.fin_sent (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  k       text not null,
+  sent_at timestamptz not null default now(),
+  primary key (user_id, k)
+);
+
 -- updated_at automático
-create or replace function public.touch_updated_at() returns trigger
+create or replace function public.fin_touch() returns trigger
 language plpgsql set search_path = '' as $$
-begin new.updated_at = now(); return new; end $$;
+begin new.updated_at = clock_timestamp(); return new; end $$;
 drop trigger if exists transactions_touch on public.transactions;
-create trigger transactions_touch before update on public.transactions for each row execute function public.touch_updated_at();
+create trigger transactions_touch before update on public.transactions for each row execute function public.fin_touch();
 drop trigger if exists user_settings_touch on public.user_settings;
-create trigger user_settings_touch before update on public.user_settings for each row execute function public.touch_updated_at();
+create trigger user_settings_touch before update on public.user_settings for each row execute function public.fin_touch();
+drop trigger if exists merchant_logos_touch on public.merchant_logos;
+create trigger merchant_logos_touch before update on public.merchant_logos for each row execute function public.fin_touch();
 
 -- Segurança: cada utilizador só vê e altera os seus próprios dados
-alter table public.transactions  enable row level security;
-alter table public.user_settings enable row level security;
+alter table public.transactions   enable row level security;
+alter table public.user_settings  enable row level security;
+alter table public.merchant_logos enable row level security;
+alter table public.backups        enable row level security;
+alter table public.apple_pay      enable row level security;
+alter table public.fin_push       enable row level security;
+alter table public.fin_sent       enable row level security;   -- sem políticas: só a função do servidor
 
-drop policy if exists "tx_select" on public.transactions;
-drop policy if exists "tx_insert" on public.transactions;
-drop policy if exists "tx_update" on public.transactions;
-drop policy if exists "tx_delete" on public.transactions;
-create policy "tx_select" on public.transactions for select to authenticated using ((select auth.uid()) = user_id);
-create policy "tx_insert" on public.transactions for insert to authenticated with check ((select auth.uid()) = user_id);
-create policy "tx_update" on public.transactions for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
-create policy "tx_delete" on public.transactions for delete to authenticated using ((select auth.uid()) = user_id);
+do $$
+declare t text;
+begin
+  foreach t in array array['transactions','user_settings','merchant_logos','backups','apple_pay','fin_push'] loop
+    execute format('drop policy if exists "fin_select" on public.%I', t);
+    execute format('drop policy if exists "fin_insert" on public.%I', t);
+    execute format('drop policy if exists "fin_update" on public.%I', t);
+    execute format('drop policy if exists "fin_delete" on public.%I', t);
+    execute format('create policy "fin_select" on public.%I for select to authenticated using ((select auth.uid()) = user_id)', t);
+    execute format('create policy "fin_insert" on public.%I for insert to authenticated with check ((select auth.uid()) = user_id)', t);
+    execute format('create policy "fin_update" on public.%I for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id)', t);
+    execute format('create policy "fin_delete" on public.%I for delete to authenticated using ((select auth.uid()) = user_id)', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+end $$;
+revoke all on public.fin_sent from anon, authenticated;
+grant all on public.fin_sent to service_role;
 
-drop policy if exists "set_select" on public.user_settings;
-drop policy if exists "set_insert" on public.user_settings;
-drop policy if exists "set_update" on public.user_settings;
-create policy "set_select" on public.user_settings for select to authenticated using ((select auth.uid()) = user_id);
-create policy "set_insert" on public.user_settings for insert to authenticated with check ((select auth.uid()) = user_id);
-create policy "set_update" on public.user_settings for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
-
--- Acesso pela API só para utilizadores com sessão iniciada (nunca anónimos)
-revoke all on public.transactions, public.user_settings from anon;
-grant select, insert, update, delete on public.transactions  to authenticated;
-grant select, insert, update        on public.user_settings to authenticated;
-
--- Para projetos criados antes das contas múltiplas
-alter table public.transactions add column if not exists account text not null default 'pessoal';
-
--- Notas nos movimentos
-alter table public.transactions add column if not exists note text;
+-- Cartões vistos pelo Apple Pay, para escolheres em Ajustes a que conta pertencem
+create table if not exists public.fin_cards (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name    text not null,
+  seen_at timestamptz not null default now(),
+  primary key (user_id, name)
+);
+alter table public.fin_cards enable row level security;
+drop policy if exists "fin_select" on public.fin_cards;
+drop policy if exists "fin_delete" on public.fin_cards;
+create policy "fin_select" on public.fin_cards for select to authenticated using ((select auth.uid()) = user_id);
+create policy "fin_delete" on public.fin_cards for delete to authenticated using ((select auth.uid()) = user_id);
+revoke all on public.fin_cards from anon, authenticated;
+grant select, delete on public.fin_cards to authenticated;
+grant all on public.fin_cards to service_role;
