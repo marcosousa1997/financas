@@ -411,7 +411,7 @@ let storFull=false;   // o telemóvel recusou guardar: avisa no Início
 const lset=(k,v)=>{try{localStorage.setItem(LS+k,JSON.stringify(v));return true}catch(e){return false}};
 const ldel=k=>{try{localStorage.removeItem(LS+k)}catch(e){}};
 const txToRow=t=>{const r={id:t.id,date:t.d,amount:t.a,category:t.c||'',description:t.n||'',source:t.src||'manual',account:t.acc||'pessoal'};if(t.note)r.note=t.note;return r};
-const rowToTx=r=>({id:r.id,d:r.date,a:+r.amount,c:r.category||'',n:r.description||'',src:r.source||'manual',acc:r.account||'pessoal',note:r.note||''});
+const rowToTx=r=>({id:r.id,d:r.date,a:+r.amount,c:r.category||'',n:r.description||'',src:r.source||'manual',acc:r.account||'pessoal',note:r.note||'',...(r.created_at&&r.source!=='csv'?{cr:r.created_at}:{})});
 const allTx=()=>Object.values(S.months).flat();
 let OB={g:0,tx:{},set:0};      // alterações por enviar: tx[id]={op,g}, set=geração, lg[chave]=geração (logótipos escolhidos)
 let LOGOS_IMG={};               // chave do comerciante -> imagem escolhida (JPEG 128 px em data URL), tabela merchant_logos
@@ -436,7 +436,7 @@ const stable=x=>x===undefined?'u':x===null||typeof x!=='object'?JSON.stringify(x
 const clone=x=>JSON.parse(JSON.stringify(x));
 function merge3(b,l,s,key){ // b: base comum, l: este dispositivo, s: servidor
   const B=stable(b),L=stable(l),R=stable(s);if(L===B)return s;if(R===B||L===R)return l;
-  if(key==='anchor')return !l?s:!s?l:l.d>=s.d?l:s;
+  if(key==='anchor')return !l?s:!s?l:l.d!==s.d?(l.d>s.d?l:s):(s.at||'')>(l.at||'')?s:l;
   if(Array.isArray(l)&&Array.isArray(s)){
     const all=[...l,...s],k=all.every(x=>x&&typeof x==='object'&&x.id)?'id':all.every(x=>x&&typeof x==='object'&&x.d)?'d':'';if(!k)return l;
     const mb=new Map((Array.isArray(b)?b:[]).map(x=>[x[k],x])),ms=new Map(s.map(x=>[x[k],x])),ml=new Set(l.map(x=>x[k])),out=[];
@@ -775,9 +775,11 @@ function fix(st){
     saveGoal:Math.min(Math.max(Math.round(+st.saveGoal||20),1),90),
     aliases:st.aliases&&typeof st.aliases==='object'&&!Array.isArray(st.aliases)?Object.fromEntries(Object.entries(st.aliases).filter(([k,v])=>typeof v==='string'&&v.trim()).slice(0,1000).map(([k,v])=>[String(k).slice(0,40),v.trim().slice(0,60)])):{},
     logos:st.logos&&typeof st.logos==='object'&&!Array.isArray(st.logos)?Object.fromEntries(Object.entries(st.logos).filter(([k,v])=>typeof v==='string'&&/^[a-z0-9.-]+\.[a-z]{2,}$/.test(v)).map(([k,v])=>[String(k),v])):{},
-    accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),...(a.incXfer?{incXfer:1}:{}),...(a.cash?{cash:1}:{}),...(a.gifts?{gifts:1}:{}),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v,...(a.anchor.i?{i:1}:{})}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):'',...(x.ref&&parseDate(x.ref.d)&&+x.ref.p>0?{ref:{d:parseDate(x.ref.d),p:+x.ref.p}}:{}),...(x.auto?{auto:1}:{})})):[]})):d.accounts};
+    accounts:Array.isArray(st.accounts)&&st.accounts.length?st.accounts.map(a=>({id:String(a.id),name:String(a.name||'Conta').slice(0,40),type:['corrente','poupanca','invest'].includes(a.type)?a.type:'corrente',budget:!!a.budget,number:String(a.number||'').replace(/\D/g,'').slice(0,30),...(a.incXfer?{incXfer:1}:{}),...(a.cash?{cash:1}:{}),...(a.gifts?{gifts:1}:{}),reserved:Math.max(+a.reserved||0,0),anchor:a.anchor&&parseDate(a.anchor.d)&&isFinite(+a.anchor.v)?{d:parseDate(a.anchor.d),v:+a.anchor.v,...(a.anchor.i?{i:1}:{}),...(a.anchor.at&&isFinite(+a.anchor.av)&&a.anchor.av!==null?{av:+a.anchor.av,at:String(a.anchor.at)}:{})}:null,history:Array.isArray(a.history)?a.history.filter(h=>h&&parseDate(h.d)&&isFinite(+h.v)).map(h=>({d:parseDate(h.d),v:+h.v})).slice(-120):[],positions:Array.isArray(a.positions)?a.positions.map(x=>({id:String(x.id||rid()),name:String(x.name||'Ativo').slice(0,60),isin:String(x.isin||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),units:+x.units||0,avg:+x.avg||0,price:+x.price||0,pd:parseDate(x.pd)||'',url:/^https:\/\//.test(x.url||'')?String(x.url).slice(0,300):'',...(x.ref&&parseDate(x.ref.d)&&+x.ref.p>0?{ref:{d:parseDate(x.ref.d),p:+x.ref.p}}:{}),...(x.auto?{auto:1}:{})})):[]})):d.accounts};
 }
-function cleanTx(t){if(!t)return null;const d=parseDate(t.d),a=+t.a;if(!d||!isFinite(a))return null;return{id:String(t.id||rid()),d,a,c:String(t.c||''),n:String(t.n||'').slice(0,140),src:['csv','bank'].includes(t.src)?t.src:'manual',acc:String(t.acc||'pessoal'),note:String(t.note||'').slice(0,140)}}
+// a ligação ao banco manda "TRF P NOME" e "TRF. P O NOME" onde o extrato escreve "TRF P/ NOME" e "TRF. P/O NOME"
+const trfTxt=n=>String(n||'').replace(/^(TRF\.?\s+(?:MB\s*WAY\s+)?)P\s*\/?\s*O\s+(?=\S)/i,(m,a)=>/^TRF\./i.test(a)?a+'P/O ':m).replace(/^(TRF\.?\s+(?:MB\s*WAY\s+)?)P\s+(?=\S)/i,'$1P/ ');
+function cleanTx(t){if(!t)return null;const d=parseDate(t.d),a=+t.a;if(!d||!isFinite(a))return null;return{id:String(t.id||rid()),d,a,c:String(t.c||''),n:(String(t.id).startsWith('bk-')?trfTxt(t.n):String(t.n||'')).slice(0,140),...(t.cr&&t.src!=='csv'?{cr:String(t.cr)}:{}),src:['csv','bank'].includes(t.src)?t.src:'manual',acc:String(t.acc||'pessoal'),note:String(t.note||'').slice(0,140)}}
 async function boot(){
   const c=lget('cache'),ob=lget('outbox');
   if(ob&&ob.tx)OB={g:+ob.g||0,tx:ob.tx,set:+ob.set||0,lg:ob.lg&&typeof ob.lg==='object'?ob.lg:{}};
@@ -812,7 +814,11 @@ const unseen=(a,t)=>!!(a.anchor&&a.anchor.i&&t.src!=='csv'&&t.d<=a.anchor.d&&!bk
 const isPend=(a,t)=>unseen(a,t)&&dDiff(t.d,a.anchor.d)<=PEND_D;
 const isStale=(a,t)=>unseen(a,t)&&dDiff(t.d,a.anchor.d)>PEND_D&&!S.set.okRev[t.id];
 function accPend(a){let n=0,v=0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&isPend(a,t)){n++;v+=t.a}return{n,v:Math.round(v*100)/100}}
-function accBal(a){if(a.type==='invest'&&a.positions&&a.positions.length)return posVal(a);let v=a.anchor?a.anchor.v:0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&(!a.anchor||t.d>a.anchor.d||isPend(a,t)))v+=t.a;return Math.round(v*100)/100}
+// conta ligada ao banco: parte do saldo disponível, que já desconta as compras cativas; só somo o que foi registado depois dessa leitura
+const bkA=a=>!!(a.anchor&&a.anchor.at&&a.anchor.av!==undefined);
+const inBank=(a,t)=>bkA(a)&&!!t.cr&&Date.parse(t.cr)<=Date.parse(a.anchor.at);
+const accHeld=a=>bkA(a)?Math.round((a.anchor.v-a.anchor.av)*100)/100:0;
+function accBal(a){if(a.type==='invest'&&a.positions&&a.positions.length)return posVal(a);let v=a.anchor?(bkA(a)?a.anchor.av:a.anchor.v):0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&(!a.anchor||t.d>a.anchor.d||(isPend(a,t)&&!inBank(a,t))))v+=t.a;return Math.round(v*100)/100}
 const accHasTx=id=>Object.values(S.months).some(m=>m.some(t=>(t.acc||'pessoal')===id));
 const cat=id=>S.set.cats.find(c=>c.id===id)||{id:'',name:'Sem categoria',color:'#bdbdb6',kind:'exp',budget:0};
 function totals(ym,only,upTo){const it=(S.months[ym]||[]).filter(t=>(!upTo||+t.d.slice(8)<=upTo)&&counts(accOf(t))&&(!S.ha||(t.acc||'pessoal')===S.ha)&&(!only||only.has(t.acc||'pessoal')));let spent=0,inc=0;const by={};for(const t of it){const c=cat(t.c);if(c.kind==='exp'){spent-=t.a;by[c.id]=(by[c.id]||0)-t.a}else if(c.kind==='inc')inc+=t.a}return{spent,inc,by}}
@@ -1078,7 +1084,7 @@ function importSheet(rows,det,fixed){
   const bk=!!(fixed&&fixed.bank);if(bk)ia=fixed.acc;
   openSheet(`<div class="ss"><h2>${bk?'Juntar à '+esc(acc(ia).name):'Importar movimentos'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
   ${bk?'':`<label class="f" for="m-acc">Conta</label><select id="m-acc">${S.set.accounts.map(a=>`<option value="${esc(a.id)}"${a.id===ia?' selected':''}>${esc(a.name)}</option>`).join('')}</select>`}
-  ${bk?`<p class="note">Vieram do ActivoBank. Ainda nada mudou nas tuas contas: confirma e só depois os junto. Saldo no banco: <b>${eur(fixed.sections[0].v)}</b>.</p>`:fixed?`<p class="note">Extrato do ActivoBank em PDF reconhecido${fixed.num?' (conta terminada em '+esc(fixed.num.slice(-4))+')':''}. Os valores foram conferidos com o saldo de cada linha${fixed.sections.length?', e o saldo final atualiza o saldo da conta':''}.</p>`:`<p class="note">${det.num?'Movimentos da conta terminada em '+esc(det.num.slice(-4))+'. ':''}</p>
+  ${bk?`<p class="note">Vieram do ActivoBank. Ainda nada mudou nas tuas contas: confirma e só depois os junto. Saldo disponível no banco: <b>${eur(fixed.sections[0].av??fixed.sections[0].v)}</b>.</p>`:fixed?`<p class="note">Extrato do ActivoBank em PDF reconhecido${fixed.num?' (conta terminada em '+esc(fixed.num.slice(-4))+')':''}. Os valores foram conferidos com o saldo de cada linha${fixed.sections.length?', e o saldo final atualiza o saldo da conta':''}.</p>`:`<p class="note">${det.num?'Movimentos da conta terminada em '+esc(det.num.slice(-4))+'. ':''}</p>
   <details class="more2" style="margin-top:4px"${map.d>=0&&map.n>=0&&(map.a>=0||map.deb>=0)?'':' open'}><summary>Colunas do ficheiro</summary><p class="note" style="margin:0">Usa Montante, ou Débito e Crédito se o extrato os separar.</p><div class="grid2">${sel('d','Data')}${sel('n','Descrição')}${sel('a','Montante')}${sel('s','Saldo (opcional)')}${sel('deb','Débito')}${sel('cre','Crédito')}</div>
   <label class="ck"><input type="checkbox" id="inv"> Inverter sinal (se as despesas aparecerem como receitas)</label></details>`}
   <div id="pv"></div><div class="actions"><button class="btn y" id="iok">Importar</button></div>`,el=>{
@@ -1106,8 +1112,8 @@ function importSheet(rows,det,fixed){
       const same=links.concat(doubts.filter(x=>x.same)),fresh=res.concat(doubts.filter(x=>!x.same).map(x=>x.p));
       for(const x of doubts)if(x.same&&x.why==='nome'&&x.t.src==='bank'&&x.t.n)(S.set.same=S.set.same||{})[pairK(x.t.n,x.p.n)]=1;
       const newest=applyImport(A,fresh,same,undo);if(newest&&!(fixed&&fixed.bank))S.cur=newest.slice(0,7);
-      if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<=sec.end)A.anchor={d:sec.end,v:sec.v,i:1};save('settings')}
-      if(!fixed&&bal){if(fnum&&!A.number)A.number=fnum;if(!A.anchor||A.anchor.d<=bal.d)A.anchor={d:bal.d,v:bal.v,i:1};save('settings')}
+      if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<sec.end||(A.anchor.d===sec.end&&!A.anchor.at))A.anchor={d:sec.end,v:sec.v,i:1};save('settings')}
+      if(!fixed&&bal){if(fnum&&!A.number)A.number=fnum;if(!A.anchor||A.anchor.d<bal.d||(A.anchor.d===bal.d&&!A.anchor.at))A.anchor={d:bal.d,v:bal.v,i:1};save('settings')}
       if(bk)undo.bk=fixed.parsed.map(p=>[p.k.num,p.k.ref]);
       if(!bk||fresh.length||same.length)lset('imp',undo);closeSheet();if(bk){fixed.done([...prs,...same].map(x=>({k:x.p.k,t:x.t.id})).concat(fresh.map(p=>({k:p.k,t:p.id}))));return}toast(fresh.length||same.length?`${fresh.length} novos${same.length?' e '+same.length+' ligados':''} em ${A.name}`:'Saldo de '+A.name+' atualizado',undoImport);
       if(location.hash!=='#inicio')location.hash='inicio';else render();
@@ -1124,20 +1130,20 @@ async function bkCall(op,body){
   const r=await fetch(FN+'?bk='+op,{method:'POST',headers:{apikey:PROJ.n.key,Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:JSON.stringify(body||{})}),j=await r.json().catch(()=>({}));
   if(!r.ok||j.error){const e=new Error(j.error||'O servidor não respondeu.');e.msg=1;throw e}return j}
 async function bkRows(){const{data,error}=await sb.from('fin_bank_tx').select('num,ref,d,a,n').eq('done',false).order('d').limit(2000);if(error)throw error;return data||[]}
-const bkParse=r=>{const raw=String(r.n||'').replace(/\s+/g,' ').trim();return{id:'bk-'+r.num.slice(-4)+'-'+r.ref.replace(/[^\w.-]/g,''),d:r.d,a:Math.round(+r.a*100)/100,n:cleanDesc(raw).slice(0,140),ref:/^CRED\.\s/i.test(raw)&&+r.a>0,k:r}};
+const bkParse=r=>{const raw=String(r.n||'').replace(/\s+/g,' ').trim();return{id:'bk-'+r.num.slice(-4)+'-'+r.ref.replace(/[^\w.-]/g,''),d:r.d,a:Math.round(+r.a*100)/100,n:trfTxt(cleanDesc(raw)).slice(0,140),ref:/^CRED\.\s/i.test(raw)&&+r.a>0,k:r}};
 // l: [{k: linha do banco, t: id do movimento na app}]
 async function bkDone(l){for(let i=0;i<l.length;i+=40){const rs=await Promise.all(l.slice(i,i+40).map(x=>sb.from('fin_bank_tx').update({done:true,tx:x.t}).eq('num',x.k.num).eq('ref',x.k.ref)));const e=rs.find(r=>r.error);if(e)throw e.error}}
 const bkSaved=async()=>{for(let i=0;i<12&&pending();i++){await flush();if(pending())await new Promise(r=>setTimeout(r,400))}return!pending()};
 async function bkClaims(rows){const ds=rows.map(r=>r.d).sort();if(!ds.length)return new Set();const{data,error}=await sb.from('fin_bank_tx').select('tx').eq('done',true).gt('d',iso(new Date(Date.parse(ds[0]+'T12:00')-12*864e5))).limit(3000);if(error)throw error;return new Set((data||[]).map(x=>x.tx).filter(Boolean))}
 async function bkUndo(l){try{for(const num of new Set(l.map(x=>x[0]))){const rf=l.filter(x=>x[0]===num).map(x=>x[1]);for(let i=0;i<rf.length;i+=80)await sb.from('fin_bank_tx').update({done:false,tx:null}).eq('num',num).in('ref',rf.slice(i,i+80))}bk=null}catch(e){console.warn('banco',e)}}
 // o saldo do banco passa a ser a base da conta; compras ainda não lançadas continuam a somar por cima
-function bkBal(A,b){if(!b||!b.bal||!isFinite(+b.bal.v))return false;const d=b.ate&&b.ate>b.bal.d?b.ate:b.bal.d;if(A.anchor&&(A.anchor.d>d||(A.anchor.d===d&&A.anchor.v===b.bal.v&&A.anchor.i)))return false;A.anchor={d,v:b.bal.v,i:1};return true}
+function bkBal(A,b){if(!b||!b.bal||!isFinite(+b.bal.v))return false;const d=b.ate&&b.ate>b.bal.d?b.ate:b.bal.d;const at=b.bal.at||'',av=b.bal.av;if(A.anchor&&(A.anchor.d>d||(A.anchor.at&&at&&A.anchor.at>=at)||(!at&&A.anchor.d===d&&A.anchor.v===b.bal.v&&A.anchor.i)))return false;A.anchor={d,v:b.bal.v,i:1,...(at&&isFinite(+av)&&av!==null&&av!==undefined?{av:+av,at}:{})};return true}
 const bkSet=o=>{S.set.bank={...(S.set.bank||{}),...o}};
 async function bkLoad(op){bk={...(bk||{}),wait:1};try{const r=await bkCall(op||'status');const rows=r.todo?await bkRows():[];bk={...r,rows,cl:await bkClaims(rows)};bkAt=Date.now();if(!!r.on!==bkOn()){bkSet({on:r.on?1:0});save('settings')}}
   catch(e){bk={...(bk||{}),wait:0,fail:e.msg?e.message:'Não consegui falar com o servidor. Verifica a internet.'}}if(S.sp==='banco'&&!$('.sheet-bg'))render();return bk}
 // confirmar os movimentos de uma conta, com a mesma janela do extrato
 function bkSheet(num){const A=bkAcc(num),b=bk&&(bk.accounts||[]).find(x=>x.num===num);if(!A||!b||!b.bal)return;const rows=bk.rows.filter(r=>r.num===num),ps=rows.map(bkParse),cov=A.anchor&&A.anchor.i?A.anchor.d:'';
-  importSheet([],{h:-1,map:{d:0,n:0,a:0},num},{bank:1,acc:A.id,num,parsed:ps,cl:bk.cl||new Set(),sections:[{num,end:b.ate&&b.ate>b.bal.d?b.ate:b.bal.d,v:b.bal.v}],done:cl=>{
+  importSheet([],{h:-1,map:{d:0,n:0,a:0},num},{bank:1,acc:A.id,num,parsed:ps,cl:bk.cl||new Set(),sections:[{num,end:b.ate&&b.ate>b.bal.d?b.ate:b.bal.d,v:b.bal.v,av:b.bal.av}],done:cl=>{bkBal(A,b);
     const f=ps.map(p=>p.d).sort()[0]||b.bal.d,s0=(S.set.bank||{}).since||{};const c0=(S.set.bank||{}).cov||{};bkSet({cov:{...c0,[A.id]:c0[A.id]||cov},since:{...s0,[A.id]:s0[A.id]&&s0[A.id]<f?s0[A.id]:f}});for(const r of rows)bkHold.delete(r.ref);
     const left=(bk.accounts||[]).some(x=>x.num!==num&&bkAcc(x.num)&&!((S.set.bank.since||{})[bkAcc(x.num).id]));if(!left&&S.set.bank.auto===undefined)bkSet({auto:1});
     save('settings');bk={...bk,rows:bk.rows.filter(r=>r.num!==num)};render();toast(A.name+' está igual ao banco');
@@ -1147,7 +1153,7 @@ async function bkAuto(){
   if(bkBusy||PR!=='n'||!sb||!session||!ready||!bkOn()||!S.set.bank.auto||Date.now()-bkAt<12e4||S.sp==='banco')return;bkBusy=true;
   try{
     let r=await bkCall('status');bkAt=Date.now();if(!r.on){bkSet({on:0});save('settings');return}
-    if(!r.exp&&(!r.sync||Date.now()-Date.parse(r.sync)>2*36e5))r=await bkCall('sync').catch(()=>r);
+    if(!r.exp&&(!r.sync||Date.now()-Date.parse(r.sync)>20*6e4))r=await bkCall('sync').catch(()=>r);
     const rows=r.todo?await bkRows():[],cl=await bkClaims(rows);if($('.sheet-bg')||$('.ask')||pulling){bkAt=0;return}
     bk={...r,rows,cl};let n=0,ch=false;const fin=[];bkHold.clear();
     for(const b of r.accounts){const A=bkAcc(b.num);if(!A||!((S.set.bank.since||{})[A.id]))continue;const rs=rows.filter(x=>x.num===b.num),ps=rs.map(bkParse),M=matchImport(ps,A.id,cl);
@@ -1185,7 +1191,7 @@ function vBanco(back){
   return H+`<div class="card"><b>Ligado</b><p class="note" style="margin:4px 0 0">${bk.sync?'Atualizado '+when(bk.sync):'Ainda sem dados'}${bk.until?' · autorização até '+new Date(bk.until).toLocaleDateString('pt-PT',{day:'numeric',month:'long',year:'numeric'}):''}</p>${bk.err||bk.fail?`<p class="note over" style="margin:6px 0 0">${esc(bk.err||bk.fail)}</p>`:''}
     <div class="actions" style="margin-top:12px"><button type="button" class="btn g" data-bk="sync">Atualizar agora</button></div></div>
     <h3 class="sgh">Contas</h3><div class="list">${bk.accounts.map(b=>{const A=bkAcc(b.num),n=bk.rows.filter(r=>r.num===b.num).length,nw=A&&!((S.set.bank||{}).since||{})[A.id];
-      return `<div class="row" style="min-height:64px"><span class="sl"><b style="font-weight:600">${A?esc(A.name):'Conta …'+esc(b.num.slice(-4))}</b><small style="white-space:normal">${A?(b.bal?'<span class="mv">'+eur(b.bal.v)+'</span> no banco':'sem saldo')+(n?` · ${n} por ${nw?'juntar':'confirmar'}`:nw?'':' · em dia'):'Escreve o n.º '+esc(b.num)+' na conta certa, em Contas'}</small></span>${A&&b.bal&&(n||nw)?`<button type="button" class="btn y" data-bk="rev:${esc(b.num)}" style="min-height:40px;padding:0 16px">Rever</button>`:''}</div>`}).join('')}</div>
+      return `<div class="row" style="min-height:64px"><span class="sl"><b style="font-weight:600">${A?esc(A.name):'Conta …'+esc(b.num.slice(-4))}</b><small style="white-space:normal">${A?(b.bal?'<span class="mv">'+eur(b.bal.av??b.bal.v)+'</span> disponíveis'+(b.bal.av!==undefined&&b.bal.v-b.bal.av>=.01?' · <span class="mv">'+eur(b.bal.v-b.bal.av)+'</span> cativos':''):'sem saldo')+(n?` · ${n} por ${nw?'juntar':'confirmar'}`:nw?'':' · em dia'):'Escreve o n.º '+esc(b.num)+' na conta certa, em Contas'}</small></span>${A&&b.bal&&(n||nw)?`<button type="button" class="btn y" data-bk="rev:${esc(b.num)}" style="min-height:40px;padding:0 16px">Rever</button>`:''}</div>`}).join('')}</div>
     ${first?'<p class="note" style="margin:8px">Revê cada conta uma vez. A partir daí os movimentos sem dúvidas juntam-se sozinhos.</p>':`<div class="card tg0" style="margin-top:14px;padding-top:4px;padding-bottom:4px"><label class="tgl"><span class="sl"><span>Juntar movimentos sozinho</span><small style="white-space:normal">Só pergunto quando não tenho a certeza de ser o mesmo.</small></span><input type="checkbox" id="bkauto"${S.set.bank&&S.set.bank.auto?' checked':''}><i></i></label></div>`}
     <button type="button" class="lk" data-bk="off" style="margin:14px 8px;color:var(--bad)">Desligar do banco</button>`}
 
@@ -1475,7 +1481,7 @@ function breakdown(months){
 }
 const HELP={
   gasto:'Soma das despesas da Pessoal, da Conjunta e do que registas em Numerário. Transferências entre contas, levantamentos e compras de investimentos não contam. A percentagem compara com o mês anterior até ao mesmo dia.',
-  saldo:'Saldo atual das contas à ordem: o último saldo do extrato mais os movimentos registados depois, incluindo os pendentes que registaste à mão.',
+  saldo:'Saldo atual das contas à ordem: o último saldo do extrato mais os movimentos registados depois, incluindo os pendentes que registaste à mão. Nas contas ligadas ao banco é o saldo disponível, que já desconta compras com cartão ainda por lançar.',
   kpi:'Entrou: receitas do mês. Sobrou: receitas menos despesas. Fixos: parte das receitas que vai para despesas fixas (prestações, contas, subscrições).',
   prev:'Saldo de hoje da conta Pessoal menos as despesas fixas que ainda faltam e a média diária dos gastos variáveis dos últimos 30 dias, até ao próximo ordenado.',
   ritmo:'Gasto acumulado dia a dia, comparado com o mês anterior até ao mesmo dia. Só entram as contas com dados nos dois meses.'
@@ -1753,10 +1759,12 @@ function goalCard(x0){
 const ACC_COL={corrente:'#9db4c0',poupanca:'#a3c4a8',invest:'#b9a7d6'};
 const ACC_IC={corrente:'<path d="M3 7h18v12H3z"/><path d="M3 11h18"/><path d="M7 15h4"/>',poupanca:'<path d="M5 11a7 6 0 0 1 13-2h2v4h-2a7 6 0 0 1-3 3v3h-3v-2h-3v2H6v-3a6 6 0 0 1-1-5z"/><path d="M10 7h4"/>',invest:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'};
 const accIcon=a=>`<span class="ic" style="background:${ACC_COL[a.type]}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#14161a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ACC_IC[a.type]}</svg></span>`;
+const bkWhen=x=>{const d=new Date(x),h=pad(d.getHours())+':'+pad(d.getMinutes());return iso(d)===TODAY()?'às '+h:'a '+fmtD(iso(d))+', '+h};
 function accInfo(a,v){a.positions=a.positions||[];
   if(a.type==='invest'&&a.positions.length){const cost=a.positions.reduce((s,x)=>s+x.units*x.avg,0),g=v-cost;return{line:a.positions.length+' posiç'+(a.positions.length>1?'ões':'ão'),gain:cost>0?`<span class="${g<0?'over':'pos'}">${g>=0?'+':''}${eur(g)} (${g>=0?'+':''}${(g/cost*100).toFixed(1).replace('.',',')}%)</span>`:''}}
   if(!a.anchor&&!accHasTx(a.id))return{line:'Sem saldo definido',gain:''};
   if(a.type==='invest'){const h=a.history,l=h[h.length-1];return{line:l?'Valor a '+fmtD(l.d):'Pelos movimentos',gain:''}}
+  if(bkA(a)){const h=accHeld(a);return{line:(a.number?'…'+esc(a.number.slice(-4))+' · ':'')+'disponível no banco '+bkWhen(a.anchor.at)+(Math.abs(h)>=.01?` · <span class="mv">${eur(h)}</span> cativos`:''),gain:''}}
   return{line:(a.number?'…'+esc(a.number.slice(-4))+' · ':'')+(a.anchor?'saldo a '+fmtD(a.anchor.d):'pelos movimentos')+(()=>{const p=accPend(a);return p.n?' · '+p.n+' pendente'+(p.n>1?'s':'')+' ('+eur(p.v)+')':''})(),gain:''};
 }
 function balAtG(a,date){if(a.type==='invest'&&a.positions&&a.positions.length){const h=(a.history||[]).filter(x=>x.d<=date);return h.length?h[h.length-1].v:(date>=TODAY()?posVal(a):null)}
@@ -1774,7 +1782,7 @@ function vAccounts(){
   // donut pequeno
   const C=2*Math.PI*54,parts=[['Disponível',disp,'var(--acc)'],['Poupança',poup,'#5f8a6b'],['Investido',inv,'#d9a441']],ptot=parts.reduce((s,x)=>s+Math.max(x[1],0),0)||1;let off=0;
   const ring=parts.map(([n,v,c],i)=>{const L=Math.max(v,0)/ptot*C;const r=L>0?`<circle class="dseg" style="animation-delay:${i*90}ms" cx="70" cy="70" r="54" fill="none" stroke="${c}" stroke-width="18" stroke-dasharray="${Math.max(L-2,0.1).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 70 70)"/>`:'';off+=L;return r}).join('');
-  const tile=({a,v})=>{const p=accPend(a);return `<button type="button" class="atile" data-acc="${esc(a.id)}"><span class="ss">${accIcon(a)}<span class="note" style="font-size:11px">${a.number?'…'+esc(a.number.slice(-4)):''}</span></span><span class="an">${esc(a.name)}</span><b class="mv">${(!a.anchor&&!accHasTx(a.id))?'—':eur0(v)}</b>${p.n?`<em class="pb" style="margin:4px 0 0;display:inline-block">${p.n} pendente${p.n>1?'s':''}</em>`:`<span class="note" style="font-size:11px">${a.anchor?'saldo a '+fmtD(a.anchor.d):'pelos movimentos'}</span>`}</button>`};
+  const tile=({a,v})=>{const p=accPend(a);return `<button type="button" class="atile" data-acc="${esc(a.id)}"><span class="ss">${accIcon(a)}<span class="note" style="font-size:11px">${a.number?'…'+esc(a.number.slice(-4)):''}</span></span><span class="an">${esc(a.name)}</span><b class="mv">${(!a.anchor&&!accHasTx(a.id))?'—':eur0(v)}</b>${p.n?`<em class="pb" style="margin:4px 0 0;display:inline-block;align-self:flex-start;justify-self:start">${p.n} pendente${p.n>1?'s':''}</em>`:`<span class="note" style="font-size:11px">${bkA(a)?'banco '+bkWhen(a.anchor.at):a.anchor?'saldo a '+fmtD(a.anchor.d):'pelos movimentos'}</span>`}</button>`};
   const mIn=a=>(S.months[ty]||[]).filter(t=>(t.acc||'pessoal')===a.id&&t.a>0).reduce((s,t)=>s+t.a,0);
   const prow=({a,v})=>{const none=!a.anchor&&!accHasTx(a.id),mi=mIn(a);return `<button class="tx" data-acc="${esc(a.id)}">${accIcon(a)}<span class="t"><b>${esc(a.name)}</b><span>${none?'Sem saldo definido · <u>definir</u>':mi?'<span class="mv">+'+eur0(mi)+'</span> este mês':(a.anchor?'saldo a '+fmtD(a.anchor.d):'pelos movimentos')}</span></span><span class="amt"${none?' style="color:var(--mute)"':''}>${none?'—':eur(v)}</span></button>`};
   const irow=({a,v})=>{const ps=a.positions||[];if(!ps.length)return prow({a,v});return `<button class="tx" data-acc="${esc(a.id)}" style="padding:10px 0"><span class="t"><b>${esc(a.name)}</b><span>${ps.length} posiç${ps.length>1?'ões':'ão'} · registar compra, cotações</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mute)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><path d="M9 6l6 6-6 6"/></svg></button>`+ps.map(x=>{const val=x.units*x.price,g=(x.price-x.avg)*x.units,gp=x.avg?(x.price/x.avg-1)*100:null;
@@ -1822,6 +1830,7 @@ function accSheet(a){
   const mtx=Object.values(S.months).flat().filter(t=>(t.acc||'pessoal')===a.id).sort((x,y)=>y.d.localeCompare(x.d)).slice(0,4);
   openSheet(`<div class="ss"><div class="nm" style="gap:12px">${accIcon(a)}<div><h2>${esc(a.name)}</h2><div class="note">${ACC_T[a.type]}${a.budget?' · entra no orçamento':a.gifts?' · de outra pessoa':''}</div></div></div><button class="ib" data-x aria-label="Fechar">✕</button></div>
   <div class="big" style="margin-top:14px">${eur(v)}</div><p class="note" style="margin:0">${i.line}${i.gain?' · '+i.gain:''}</p>
+  ${bkA(a)&&Math.abs(accHeld(a))>=.01?`<div class="list" style="background:var(--bg);box-shadow:none;margin-top:14px"><div class="row"><span class="nm"><span>Contabilístico<br><span class="note">só o que o banco já lançou</span></span></span><span class="amt">${eur(a.anchor.v)}</span></div><div class="row"><span class="nm"><span>Cativo<br><span class="note">compras ainda por lançar</span></span></span><span class="amt">${eur(-accHeld(a))}</span></div></div>`:''}
   ${pos?`<div class="list" style="background:var(--bg);box-shadow:none;margin-top:14px">${a.positions.map(x=>{const val=x.units*x.price,g=(x.price-x.avg)*x.units;return `<button class="row" data-pe="${esc(a.id)}|${esc(x.id)}"><span class="nm"><span><b style="font-weight:500">${esc(x.name)}</b><br><span class="note">${numIn(x.units)} × ${eur3(x.price)}${x.pd?' · '+fmtD(x.pd):''}${x.auto?' · auto':''}</span></span></span><span class="amt">${eur(val)}<br><span class="note ${g<0?'over':'pos'}">${x.avg?(g>=0?'+':'')+eur(g):''}</span></span></button>`}).join('')}</div>`:''}
   <div class="grid2" style="gap:8px;margin-top:16px">
     ${inv?`<button class="btn g ab2" data-pb="${esc(a.id)}">${bic(BIC.pb)}Registar compra</button>`:''}

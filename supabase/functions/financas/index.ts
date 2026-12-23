@@ -284,7 +284,7 @@ async function bkVolta(url, req) {
     return vai(true);
   } catch (e) { console.error(e); return vai(false, erroTxt(e)); }
 }
-const TIPOS = ['CLBD', 'ITBD', 'ITAV', 'CLAV', 'OPBD', 'XPCD'];          // saldo contabilístico primeiro
+const TIPOS = ['CLBD', 'ITBD', 'ITAV', 'CLAV', 'OPBD', 'XPCD'], DISP = ['ITAV', 'CLAV'];   // saldo contabilístico primeiro; o disponível já desconta as compras cativas
 const dia = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 async function hash(s) { return b64u(await crypto.subtle.digest('SHA-256', enc.encode(s))).slice(0, 22); }
 async function bkSync(uid, psu) {
@@ -302,19 +302,20 @@ async function bkSync(uid, psu) {
         const r = await eb(k, `/accounts/${a.uid}/transactions?date_from=${from < dia(hoje, -89) ? dia(hoje, -89) : from}${ck ? '&continuation_key=' + encodeURIComponent(ck) : ''}`, { psu });
         rows.push(...(r.transactions || [])); ck = r.continuation_key || ''; if (!ck) break;
       }
-      const vis = {}, out = [];
+      const vis = {}, out = [], pend = [];
       for (const t of rows) {
-        if (t.status && t.status !== 'BOOK') continue;                    // só o que o banco já lançou
         const v = Math.abs(parseFloat((t.transaction_amount || {}).amount)), d = t.booking_date || t.value_date || t.transaction_date; if (!isFinite(v) || !v || !d) continue;
         const val = Math.round((t.credit_debit_indicator === 'DBIT' ? -v : v) * 100) / 100, rem = [].concat(t.remittance_information || []).map(x => String(x || '').trim()).filter(Boolean).join(' ');
         const n = (rem || (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || (t.bank_transaction_code || {}).description || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (t.status && t.status !== 'BOOK') { if (/^(PDNG|HOLD)$/.test(t.status)) pend.push({ d, a: val, n }); continue; }   // ainda não lançado: só para mostrar o que está cativo
         let ref = t.entry_reference ? String(t.entry_reference).slice(0, 80) : ''; if (!ref) { const c = d + '|' + val + '|' + n; vis[c] = (vis[c] || 0) + 1; ref = 'h' + await hash(c + '|' + vis[c]); }
         out.push({ user_id: uid, num: a.num, ref, d, a: val, n, info: { vd: t.value_date || null, td: t.transaction_date || null, tipo: (t.bank_transaction_code || {}).description || (t.bank_transaction_code || {}).code || null, cp: (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || null, sd: (t.balance_after_transaction || {}).amount || null, mcc: t.merchant_category_code || null, er: !!t.entry_reference } });
       }
       const un = [...new Map(out.map(x => [x.ref, x])).values()];
       for (let i = 0; i < un.length; i += 400) { const { data, error } = await sb.from('fin_bank_tx').upsert(un.slice(i, i + 400), { onConflict: 'user_id,num,ref', ignoreDuplicates: true }).select('num,d,a,n'); if (error) throw new Error('fin_bank_tx: ' + error.message); novos.push(...(data || [])); }
       const bl = (await eb(k, `/accounts/${a.uid}/balances`, { psu })).balances || [], x = TIPOS.map(t => bl.find(q => q.balance_type === t)).find(Boolean) || bl[0];
-      if (x) a.bal = { v: Math.round(parseFloat(x.balance_amount.amount) * 100) / 100, d: hoje, t: x.balance_type }; a.tipos = bl.map(q => q.balance_type + ':' + q.balance_amount.amount).slice(0, 8);
+      const cent = q => Math.round(parseFloat(q.balance_amount.amount) * 100) / 100, y = DISP.map(t => bl.find(q => q.balance_type === t)).find(Boolean);
+      if (x) a.bal = { v: cent(x), d: hoje, t: x.balance_type, ...(y ? { av: cent(y) } : {}), at: new Date().toISOString() }; a.pend = pend.slice(0, 60); a.st = rows.reduce((m, t) => (m[t.status || '-'] = (m[t.status || '-'] || 0) + 1, m), {}); a.tipos = bl.map(q => q.balance_type + ':' + q.balance_amount.amount).slice(0, 8);
       for (const q of un) if (!a.ate || q.d > a.ate) a.ate = q.d;
     }
     await sb.from('fin_bank').update({ accounts, last_sync: new Date().toISOString(), last_error: null }).eq('user_id', uid);
@@ -324,7 +325,7 @@ async function bkSync(uid, psu) {
 async function bkStatus(uid) {
   const [{ data: s }, { data: b }, { count }] = await Promise.all([sb.from('app_secrets').select('v').eq('k', 'eb:' + uid).maybeSingle(), sb.from('fin_bank').select('session_id,valid_until,accounts,last_sync,last_error').eq('user_id', uid).maybeSingle(), sb.from('fin_bank_tx').select('ref', { count: 'exact', head: true }).eq('user_id', uid).eq('done', false)]);
   const er = (b && b.last_error) || '';
-  return { key: !!s, on: !!(b && b.session_id), exp: !!(b && b.session_id && (er.startsWith('EXP ') || (b.valid_until && Date.parse(b.valid_until) < Date.now()))), until: (b && b.valid_until) || null, sync: (b && b.last_sync) || null, err: er.replace(/^EXP /, ''), todo: count || 0, accounts: ((b && b.accounts) || []).map(a => ({ num: a.num, nome: a.nome, bal: a.bal || null, ate: a.ate || null })) };
+  return { key: !!s, on: !!(b && b.session_id), exp: !!(b && b.session_id && (er.startsWith('EXP ') || (b.valid_until && Date.parse(b.valid_until) < Date.now()))), until: (b && b.valid_until) || null, sync: (b && b.last_sync) || null, err: er.replace(/^EXP /, ''), todo: count || 0, accounts: ((b && b.accounts) || []).map(a => ({ num: a.num, nome: a.nome, bal: a.bal || null, ate: a.ate || null, pend: a.pend || [] })) };
 }
 async function bkOff(uid) {
   const { data: b } = await sb.from('fin_bank').select('session_id').eq('user_id', uid).maybeSingle();

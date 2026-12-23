@@ -35,3 +35,5 @@ A chave que está no código é pública por natureza. Quem protege os dados sã
 2. Na app: Ajustes → Ligação ao ActivoBank → escolhe o ficheiro `.pem` → autoriza no banco → revê cada conta uma vez.
 
 A chave fica cifrada em `app_secrets` (`eb:<utilizador>`); a sessão do banco em `fin_bank`, que só a função do servidor lê. Os movimentos lançados chegam a `fin_bank_tx` de 6 em 6 horas (ou ao abrir a app) e a app compara-os com o que já existe, como num extrato: `tx` guarda o movimento a que cada lançamento corresponde, para dois iguais no mesmo dia continuarem a ser dois. O ficheiro `.pem` nunca deve ir para este repositório.
+
+O saldo de uma conta ligada é o **disponível** do banco (`anchor.av`, lido em `anchor.at`), que já desconta as compras cativas, mais o que for registado na app depois dessa leitura. O contabilístico (`anchor.v`) serve para a evolução do património. O ActivoBank só envia movimentos lançados: do que está cativo só se conhece o total.
