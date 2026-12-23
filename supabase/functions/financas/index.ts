@@ -3,7 +3,9 @@
 //   POST ?t=<token>  -> regista uma compra do Apple Pay ou um MB WAY: {merchant, amount, card} (JSON, formulário ou parâmetros)
 //   GET  ?key        -> chave pública para ativar notificações
 //   POST ?test       -> notificação de teste para quem tem sessão iniciada
-//   POST ?run        -> envia os avisos em atraso que a app deixou marcados (chamado pelo cron de hora a hora)
+//   POST ?run        -> envia os avisos em atraso que a app deixou marcados e atualiza o banco (chamado pelo cron de hora a hora)
+//   POST ?bk=key|start|status|sync|off -> ligação ao banco pela Enable Banking, para quem tem sessão iniciada
+//   GET  /banco?code&state             -> regresso do banco depois de autorizares
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 // ---- Web Push (VAPID + aes128gcm, RFC 8291/8292) só com WebCrypto, sem dependências ----
@@ -193,14 +195,181 @@ async function compra(req, token) {
   return txt(`${merchant}: ${vs} · ${conta}${nome ? ' · ' + nome : ''}`);
 }
 
+// ---------- banco (Enable Banking) ----------
+const EB = 'https://api.enablebanking.com';
+const BANCO = { country: 'PT', re: /activo\s*bank/i };
+const VOLTA = Deno.env.get('SUPABASE_URL') + '/functions/v1/financas/banco', PAGINA = SUBJECT + 'banco.html';
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u))), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64s = t => b64u(enc.encode(t));
+class Aviso extends Error {}                                             // erros com texto para mostrar na app
+async function quem(req) {
+  const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const { data, error } = await sb.auth.getUser(jwt);
+  if (error || !data.user) throw new Aviso('Sessão inválida. Entra outra vez na app.');
+  return data.user.id;
+}
+// a chave do ficheiro .pem fica cifrada na base de dados com um segredo que só existe no servidor
+const cofre = async () => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode('financas-banco|' + SKEY)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function cifrar(t) { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv: b64(iv), c: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cofre(), enc.encode(t))) }; }
+async function decifrar(o) { return dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, await cofre(), unb64(o.c))); }
+function pemDer(pem) {
+  const m = String(pem || '').match(/-----BEGIN (RSA )?PRIVATE KEY-----([\s\S]+?)-----END/);
+  if (!m) throw new Aviso('Este ficheiro não é a chave. Escolhe o ficheiro .pem que a Enable Banking te deu.');
+  const der = unb64(m[2].replace(/\s+/g, '')); if (!m[1]) return der;
+  const len = n => n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];       // PKCS#1 -> PKCS#8
+  const oct = [0x04, ...len(der.length), ...der], body = [0x02, 0x01, 0x00, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, ...oct];
+  return new Uint8Array([0x30, ...len(body.length), ...body]);
+}
+async function token(app, pem) {
+  let k; try { k = await crypto.subtle.importKey('pkcs8', pemDer(pem), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']); }
+  catch (e) { if (e instanceof Aviso) throw e; throw new Aviso('Não consegui ler a chave deste ficheiro.'); }
+  const t = Math.floor(Date.now() / 1000), h = b64s(JSON.stringify({ typ: 'JWT', alg: 'RS256', kid: app })) + '.' + b64s(JSON.stringify({ iss: 'enablebanking.com', aud: 'api.enablebanking.com', iat: t - 5, exp: t + 1800 }));
+  return h + '.' + b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', k, enc.encode(h)));
+}
+async function chave(uid) {
+  const { data, error } = await sb.from('app_secrets').select('v').eq('k', 'eb:' + uid).maybeSingle();
+  if (error) throw new Error('app_secrets: ' + error.message);
+  if (!data) return null;
+  const o = JSON.parse(data.v); let pem; try { pem = await decifrar(o); } catch (_) { return null; }
+  return { app: o.app, tk: await token(o.app, pem) };
+}
+// chamada à API; psu = cabeçalhos de quem está na app (sem eles o banco conta como atualização automática, com limite diário)
+async function eb(k, path, { method = 'GET', body, psu } = {}) {
+  const r = await fetch(EB + path, { method, headers: { Authorization: 'Bearer ' + k.tk, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(psu || {}) }, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text(); let j = {}; try { j = t ? JSON.parse(t) : {}; } catch (_) {}
+  if (r.ok) return j;
+  const e = new Error(j.message || 'HTTP ' + r.status); e.status = r.status; e.code = j.error || ''; e.detail = typeof j.detail === 'string' ? j.detail : ''; throw e;
+}
+const psuDe = req => ({ 'Psu-Ip-Address': (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || '127.0.0.1', 'Psu-User-Agent': (req.headers.get('user-agent') || 'Mozilla/5.0').slice(0, 200) });
+const EXP = /EXPIRED_SESSION|CLOSED_SESSION|REVOKED|SESSION_DOES_NOT_EXIST|UNAUTHORIZED_ACCESS/;
+const erroTxt = e => e instanceof Aviso ? e.message : EXP.test(e.code || '') ? 'A autorização do banco terminou. Liga outra vez.' : e.code === 'ASPSP_RATE_LIMIT_EXCEEDED' || e.status === 429 ? 'O banco já não aceita mais atualizações por agora. Tenta daqui a umas horas.' : /^ASPSP_/.test(e.code || '') ? 'O ActivoBank não respondeu (' + e.code + '). Tenta mais tarde.' : 'A ligação ao banco falhou: ' + [e.code, e.message, e.detail].filter(Boolean).join(' · ').slice(0, 200);
+
+async function bkKey(uid, b) {
+  const app = String(b.app || '').trim().toLowerCase(), pem = String(b.pem || '');
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(app)) throw new Aviso('Falta o código da aplicação (é o nome do ficheiro .pem).');
+  if (pem.length > 20000) throw new Aviso('Este ficheiro é grande de mais para ser a chave.');
+  const k = { app, tk: await token(app, pem) }; let inf;
+  try { inf = await eb(k, '/application'); } catch (e) { if (e.status === 401 || e.status === 403) throw new Aviso('A Enable Banking não reconheceu esta chave. Confirma que o ficheiro é o da aplicação que está ativa.'); throw e; }
+  const urls = inf.redirect_urls || []; if (urls.length && !urls.includes(VOLTA)) throw new Aviso('Falta o endereço de regresso na aplicação da Enable Banking: ' + VOLTA);
+  const { error } = await sb.from('app_secrets').upsert({ k: 'eb:' + uid, v: JSON.stringify({ app, ...(await cifrar(pem)) }) }, { onConflict: 'k' });
+  if (error) throw new Error('app_secrets: ' + error.message);
+  return bkStatus(uid);
+}
+async function bkStart(uid) {
+  const k = await chave(uid); if (!k) throw new Aviso('Falta a chave .pem.');
+  const l = (await eb(k, '/aspsps?country=' + BANCO.country + '&psu_type=personal')).aspsps || [], a = l.find(x => BANCO.re.test(x.name));
+  if (!a) throw new Aviso('O ActivoBank não está disponível na Enable Banking neste momento.');
+  const max = Math.min(+a.maximum_consent_validity || 90 * 86400, 180 * 86400) - 3600, state = crypto.randomUUID();
+  const { error } = await sb.from('fin_bank').upsert({ user_id: uid, state, state_at: new Date().toISOString() }, { onConflict: 'user_id' }); if (error) throw new Error('fin_bank: ' + error.message);
+  const r = await eb(k, '/auth', { method: 'POST', body: { access: { valid_until: new Date(Date.now() + max * 1000).toISOString(), balances: true, transactions: true }, aspsp: { name: a.name, country: a.country || BANCO.country }, state, redirect_url: VOLTA, psu_type: 'personal', language: 'pt' } });
+  return { url: r.url };
+}
+const nib = iban => { const s = String(iban || '').replace(/\s+/g, ''); return /^PT50\d{21}$/.test(s) ? s.slice(12, 23) : s.slice(-11); };   // n.º de conta, como vem nos extratos
+async function bkVolta(url, req) {
+  const vai = (ok, m) => new Response(null, { status: 302, headers: { Location: PAGINA + '#' + (ok ? 'ok' : 'erro=' + encodeURIComponent(m || '')) } });
+  const st = url.searchParams.get('state') || '', code = url.searchParams.get('code') || '', er = url.searchParams.get('error');
+  if (!/^[0-9a-f-]{36}$/.test(st)) return vai(false, 'Endereço inválido.');
+  const { data: b } = await sb.from('fin_bank').select('user_id,state_at,session_id').eq('state', st).maybeSingle();
+  if (!b || Date.now() - Date.parse(b.state_at) > 3600000) return vai(false, 'Este pedido já não é válido. Volta à app e começa de novo.');
+  await sb.from('fin_bank').update({ state: null }).eq('user_id', b.user_id);          // só serve uma vez
+  if (er || !code) return vai(false, er === 'access_denied' ? 'A autorização foi cancelada.' : 'O banco não autorizou (' + String(er || 'sem código').slice(0, 60) + ').');
+  try {
+    const k = await chave(b.user_id), s = await eb(k, '/sessions', { method: 'POST', body: { code } });
+    const accounts = (s.accounts || []).filter(a => a.uid && a.account_id && a.account_id.iban).map(a => ({ uid: a.uid, hash: a.identification_hash || '', num: nib(a.account_id.iban), nome: String(a.name || a.product || '').slice(0, 60), cur: a.currency || 'EUR' }));
+    if (b.session_id && b.session_id !== s.session_id) eb(k, '/sessions/' + b.session_id, { method: 'DELETE' }).catch(() => {});
+    const { error } = await sb.from('fin_bank').update({ session_id: s.session_id, valid_until: (s.access || {}).valid_until || null, accounts, last_error: null, last_sync: null, last_try: null }).eq('user_id', b.user_id); if (error) throw new Error(error.message);
+    if (!accounts.length) return vai(false, 'O banco não devolveu nenhuma conta. Confirma que ligaste as contas na Enable Banking.');
+    await bkSync(b.user_id, psuDe(req)).catch(e => console.warn('primeira leitura', e));
+    return vai(true);
+  } catch (e) { console.error(e); return vai(false, erroTxt(e)); }
+}
+const TIPOS = ['CLBD', 'ITBD', 'ITAV', 'CLAV', 'OPBD', 'XPCD'];          // saldo contabilístico primeiro
+const dia = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+async function hash(s) { return b64u(await crypto.subtle.digest('SHA-256', enc.encode(s))).slice(0, 22); }
+async function bkSync(uid, psu) {
+  const { data: b } = await sb.from('fin_bank').select('*').eq('user_id', uid).maybeSingle();
+  if (!b || !b.session_id) throw new Aviso('O banco ainda não está ligado.');
+  await sb.from('fin_bank').update({ last_try: new Date().toISOString() }).eq('user_id', uid);
+  const k = await chave(uid); if (!k) throw new Aviso('Falta a chave .pem.');
+  const { data: us } = await sb.from('user_settings').select('data').eq('user_id', uid).maybeSingle(), set = (us && us.data) || {}, hoje = lisboa().slice(0, 10);
+  const accounts = b.accounts || [], novos = [];
+  try {
+    for (const a of accounts) {
+      const anc = ((set.accounts || []).find(x => x.number === a.num) || {}).anchor, from = a.ate ? dia(a.ate, -10) : anc && anc.d ? dia(anc.d, -30) : dia(hoje, -30), rows = [];
+      let ck = '';
+      for (let i = 0; i < 30; i++) {
+        const r = await eb(k, `/accounts/${a.uid}/transactions?date_from=${from < dia(hoje, -89) ? dia(hoje, -89) : from}${ck ? '&continuation_key=' + encodeURIComponent(ck) : ''}`, { psu });
+        rows.push(...(r.transactions || [])); ck = r.continuation_key || ''; if (!ck) break;
+      }
+      const vis = {}, out = [];
+      for (const t of rows) {
+        if (t.status && t.status !== 'BOOK') continue;                    // só o que o banco já lançou
+        const v = Math.abs(parseFloat((t.transaction_amount || {}).amount)), d = t.booking_date || t.value_date || t.transaction_date; if (!isFinite(v) || !v || !d) continue;
+        const val = Math.round((t.credit_debit_indicator === 'DBIT' ? -v : v) * 100) / 100, rem = [].concat(t.remittance_information || []).map(x => String(x || '').trim()).filter(Boolean).join(' ');
+        const n = (rem || (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || (t.bank_transaction_code || {}).description || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        let ref = t.entry_reference ? String(t.entry_reference).slice(0, 80) : ''; if (!ref) { const c = d + '|' + val + '|' + n; vis[c] = (vis[c] || 0) + 1; ref = 'h' + await hash(c + '|' + vis[c]); }
+        out.push({ user_id: uid, num: a.num, ref, d, a: val, n, info: { vd: t.value_date || null, td: t.transaction_date || null, tipo: (t.bank_transaction_code || {}).description || (t.bank_transaction_code || {}).code || null, cp: (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || null, sd: (t.balance_after_transaction || {}).amount || null, mcc: t.merchant_category_code || null, er: !!t.entry_reference } });
+      }
+      const un = [...new Map(out.map(x => [x.ref, x])).values()];
+      for (let i = 0; i < un.length; i += 400) { const { data, error } = await sb.from('fin_bank_tx').upsert(un.slice(i, i + 400), { onConflict: 'user_id,num,ref', ignoreDuplicates: true }).select('num,d,a,n'); if (error) throw new Error('fin_bank_tx: ' + error.message); novos.push(...(data || [])); }
+      const bl = (await eb(k, `/accounts/${a.uid}/balances`, { psu })).balances || [], x = TIPOS.map(t => bl.find(q => q.balance_type === t)).find(Boolean) || bl[0];
+      if (x) a.bal = { v: Math.round(parseFloat(x.balance_amount.amount) * 100) / 100, d: hoje, t: x.balance_type }; a.tipos = bl.map(q => q.balance_type + ':' + q.balance_amount.amount).slice(0, 8);
+      for (const q of un) if (!a.ate || q.d > a.ate) a.ate = q.d;
+    }
+    await sb.from('fin_bank').update({ accounts, last_sync: new Date().toISOString(), last_error: null }).eq('user_id', uid);
+  } catch (e) { await sb.from('fin_bank').update({ accounts, last_error: (EXP.test(e.code || '') ? 'EXP ' : '') + erroTxt(e) }).eq('user_id', uid); throw e; }
+  return { novos, set };
+}
+async function bkStatus(uid) {
+  const [{ data: s }, { data: b }, { count }] = await Promise.all([sb.from('app_secrets').select('v').eq('k', 'eb:' + uid).maybeSingle(), sb.from('fin_bank').select('session_id,valid_until,accounts,last_sync,last_error').eq('user_id', uid).maybeSingle(), sb.from('fin_bank_tx').select('ref', { count: 'exact', head: true }).eq('user_id', uid).eq('done', false)]);
+  const er = (b && b.last_error) || '';
+  return { key: !!s, on: !!(b && b.session_id), exp: !!(b && b.session_id && (er.startsWith('EXP ') || (b.valid_until && Date.parse(b.valid_until) < Date.now()))), until: (b && b.valid_until) || null, sync: (b && b.last_sync) || null, err: er.replace(/^EXP /, ''), todo: count || 0, accounts: ((b && b.accounts) || []).map(a => ({ num: a.num, nome: a.nome, bal: a.bal || null, ate: a.ate || null })) };
+}
+async function bkOff(uid) {
+  const { data: b } = await sb.from('fin_bank').select('session_id').eq('user_id', uid).maybeSingle();
+  if (b && b.session_id) { try { const k = await chave(uid); if (k) await eb(k, '/sessions/' + b.session_id, { method: 'DELETE' }); } catch (e) { console.warn('fechar sessão', e); } }
+  await sb.from('fin_bank').delete().eq('user_id', uid); await sb.from('app_secrets').delete().eq('k', 'eb:' + uid); await sb.from('fin_bank_tx').delete().eq('user_id', uid).eq('done', false);
+  return bkStatus(uid);
+}
+async function bk(req, op) {
+  try {
+    const uid = await quem(req), b = await req.json().catch(() => ({}));
+    if (op === 'key') return json(await bkKey(uid, b));
+    if (op === 'start') return json(await bkStart(uid));
+    if (op === 'status') return json(await bkStatus(uid));
+    if (op === 'off') return json(await bkOff(uid));
+    if (op === 'sync') { const r = await bkSync(uid, psuDe(req)); return json({ ...(await bkStatus(uid)), novos: r.novos.length }); }
+    return json({ error: 'Pedido desconhecido' }, 400);
+  } catch (e) { if (!(e instanceof Aviso)) console.error(e); return json({ error: erroTxt(e) }, e instanceof Aviso ? 400 : 502); }
+}
+// de hora a hora: atualiza quem não é lido há mais de 6 h (o banco só aceita cerca de 4 leituras automáticas por dia)
+async function bancoAuto() {
+  const lim = new Date(Date.now() - 5.9 * 3600000).toISOString(), { data } = await sb.from('fin_bank').select('user_id,last_try,valid_until,last_error').not('session_id', 'is', null); let n = 0;
+  for (const b of data || []) {
+    const una = async (key, msg) => { const { data: i } = await sb.from('fin_sent').upsert({ user_id: b.user_id, k: key }, { onConflict: 'user_id,k', ignoreDuplicates: true }).select('k'); if (i && i.length) await avisar(b.user_id, msg); };
+    const h = +lisboa().slice(11, 13);
+    if (b.valid_until && h >= 10 && h < 22) { const f = Date.parse(b.valid_until) - Date.now(), dd = b.valid_until.slice(0, 10); if (f < 0) await una('bk0:' + dd, { title: 'A ligação ao banco terminou', body: 'Abre a app e autoriza outra vez no ActivoBank.', go: 'banco', tag: 'banco' }); else if (f < 7 * 86400000) await una('bk7:' + dd, { title: 'Renova a ligação ao banco', body: 'A autorização do ActivoBank acaba em ' + Math.ceil(f / 86400000) + ' dias.', go: 'banco', tag: 'banco' }); }
+    if ((b.last_try && b.last_try > lim) || (b.last_error || '').startsWith('EXP ') || (b.valid_until && Date.parse(b.valid_until) < Date.now())) continue;
+    try {
+      const { novos, set } = await bkSync(b.user_id, null); n += novos.length;
+      const N = set.notif || {}, ri = set.rulesIn || {}, sal = novos.find(t => t.a > 0 && dia(lisboa().slice(0, 10), -4) <= t.d && (/\b(vencimento|ordenado|salario)\b/.test(norm(t.n)) || Object.keys(ri).some(x => ri[x] === 'salario' && x.length > 3 && norm(t.n).includes(x))));
+      if (sal && N.sal) await una('sal:' + sal.d + ':' + sal.a, { title: 'Ordenado recebido: ' + sal.a.toFixed(2).replace('.', ',') + ' €', body: 'Já está na tua conta. Abre a app para veres o mês atualizado.', go: '', tag: 'sal' });
+    } catch (e) { console.warn('banco', String(e && e.message || e)); }
+  }
+  return n;
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  const q = new URL(req.url).searchParams;
+  const url = new URL(req.url), q = url.searchParams;
   try {
+    if (url.pathname.endsWith('/banco')) return await bkVolta(url, req);
+    if (q.has('bk') && req.method === 'POST') return await bk(req, q.get('bk'));
     if (q.has('key')) return json({ key: (await vapid()).pub });
     if (req.method !== 'POST') return txt('Usa POST.', 405);
     if (q.has('test')) return await teste(req);
-    if (q.has('run')) return json(await run());
+    if (q.has('run')) { const r = await run(); return json({ ...r, banco: await bancoAuto() }); }
     return await compra(req, q.get('t') || '');
   } catch (e) { console.error(e); return txt('Erro: ' + (e && e.message || e), 500); }
 });

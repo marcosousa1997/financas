@@ -341,6 +341,7 @@ nav.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1
   </header>
   <main id="main"><p class="empty">A carregar…</p></main>
 </div>
+<input type="file" id="pemf" hidden>
 <input type="file" id="file" accept=".pdf,.csv,.txt,.xls,.xlsx,application/pdf,text/csv" hidden>
 <nav class="tabs" aria-label="Secções">
   <a href="#inicio"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z"/></svg>Início</a>
@@ -648,7 +649,7 @@ async function pull(){
     if(srv&&(setBase||!OB.set))setBase=clone(srv);
     if(lgr&&!lgr.error){const m={};for(const r of lgr.data||[])if(isLogoImg(r.img))m[r.k]=r.img;for(const k in OB.lg||{}){if(LOGOS_IMG[k])m[k]=LOGOS_IMG[k];else delete m[k]}LOGOS_IMG=m}
     if(!st.data&&keepLocalSet)OB.set=++OB.g;
-    migrate();migrate3();migrate4();migrate5();migrate6();migrate7();migrate8();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);setTimeout(sweepOld,1500);agendaSoon();runGo();
+    migrate();migrate3();migrate4();migrate5();migrate6();migrate7();migrate8();syncState='ok';ready=true;persist();route();flush();applyQuotes();setTimeout(autoBackup,4000);setTimeout(sweepOld,1500);setTimeout(bkAuto,900);agendaSoon();runGo();
   }catch(e){
     syncState='erro';console.warn('pull',e);
     if(!ready)showLogin('Não consegui ligar ao servidor. Verifica a internet e tenta de novo.');
@@ -807,7 +808,7 @@ const dDiff=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);   // dias de
 const PEND_D=7;                                        // o banco lança quase tudo em menos de uma semana
 function posVal(a){return Math.round((a.positions||[]).reduce((s,x)=>s+x.units*x.price,0)*100)/100}
 // registado (à mão ou pelo Apple Pay) mas ainda não visto no extrato: conta no saldo durante uma semana; depois fica por confirmar
-const unseen=(a,t)=>!!(a.anchor&&a.anchor.i&&t.src!=='csv'&&t.d<=a.anchor.d&&!S.set.dupq.some(x=>x.id===t.id));
+const unseen=(a,t)=>!!(a.anchor&&a.anchor.i&&t.src!=='csv'&&t.d<=a.anchor.d&&!bkHold.has(t.id)&&!S.set.dupq.some(x=>x.id===t.id));
 const isPend=(a,t)=>unseen(a,t)&&dDiff(t.d,a.anchor.d)<=PEND_D;
 const isStale=(a,t)=>unseen(a,t)&&dDiff(t.d,a.anchor.d)>PEND_D&&!S.set.okRev[t.id];
 function accPend(a){let n=0,v=0;for(const ym in S.months)for(const t of S.months[ym])if((t.acc||'pessoal')===a.id&&isPend(a,t)){n++;v+=t.a}return{n,v:Math.round(v*100)/100}}
@@ -958,26 +959,35 @@ const isMB=s=>/\bmb ?way\b/.test(norm(s)),mbNames=s=>norm(s).replace(/\b(trf|mbw
 function likely(a,b){if(isMB(a)&&isMB(b)){const x=mbNames(a),y=mbNames(b),[s,l]=x.length<=y.length?[x,y]:[y,x];return s.length>0&&s.every(w=>l.some(k=>k.startsWith(w)||(k.length>2&&w.startsWith(k))))}
   const ka=mkey(a),kb=mkey(b);if(ka.length<3||kb.length<3)return false;if(ka===kb||ka.includes(kb)||kb.includes(ka))return true;const la=logoFor(a);if(la&&la===logoFor(b))return true;
   const wb=new Set(mWords(b));let p=0;for(const w of new Set(mWords(a)))if(wb.has(w))p+=GENW.has(w)?1:2;return p>=2}
+// nomes que já confirmaste serem o mesmo sítio (Apple Pay e banco escrevem-nos de forma diferente)
+const pairK=(a,b)=>mkey(a)+'|'+mkey(b),paired=(a,b)=>!!(S.set.same||{})[pairK(a,b)];
 // compara o extrato com o que já existe na conta: o que já veio do banco, o que foi registado à mão ou pelo Apple Pay, e o que é novo
-function matchImport(parsed,ia){
-  const mine=Object.values(S.months).flat().filter(t=>(t.acc||'pessoal')===ia),csv=mine.filter(t=>t.src==='csv'),open=mine.filter(t=>t.src!=='csv').concat(Object.values(S.months).flat().filter(t=>t.src==='bank'&&(t.acc||'pessoal')!==ia&&accOf(t).type==='corrente'&&!S.set.dupq.some(x=>x.id===t.id))),cnt={},k2=t=>t.d+'|'+(+t.a).toFixed(2);
-  for(const t of csv){const k=key(t);cnt[k]=(cnt[k]||0)+1}
-  let known=0,left=parsed.filter(p=>{const k=key(p);if(cnt[k]>0){cnt[k]--;known++;return false}return true});
-  const pool={};for(const t of csv){const k=key(t);if(cnt[k]>0){cnt[k]--;(pool[k2(t)]=pool[k2(t)]||[]).push(t)}}   // mesma data e valor, descrição escrita de outra forma (Excel e depois PDF)
-  left=left.filter(p=>{const q=pool[k2(p)];if(q&&q.length){q.pop();known++;return false}return true});
+// cl: movimentos que já correspondem a outro lançamento do banco (não podem servir duas vezes: dois almoços iguais são dois movimentos)
+function matchImport(parsed,ia,cl){
+  const all=Object.values(S.months).flat(),mine=all.filter(t=>(t.acc||'pessoal')===ia),csv=mine.filter(t=>t.src==='csv'&&!(cl&&(cl.has(t.id)||t.id.startsWith('bk-')))),open=mine.filter(t=>t.src!=='csv').concat(all.filter(t=>t.src==='bank'&&(t.acc||'pessoal')!==ia&&accOf(t).type==='corrente'&&!S.set.dupq.some(x=>x.id===t.id))),k2=t=>t.d+'|'+(+t.a).toFixed(2);
+  const pairs=[],used=new Set(),pool=f=>{const o={};for(const t of csv)if(!used.has(t.id))(o[f(t)]=o[f(t)]||[]).push(t);return o},take=(o,f)=>p=>{const q=o[f(p)];if(!q||!q.length)return true;const t=q.shift();used.add(t.id);pairs.push({p,t});return false};
+  let left=parsed.filter(p=>{const f=p.id&&findTx(p.id);if(!f)return true;used.add(p.id);pairs.push({p,t:f.t});return false});
+  left=left.filter(take(pool(key),key));
+  left=left.filter(take(pool(k2),k2));   // mesma data e valor, descrição escrita de outra forma (Excel e depois PDF)
+  // a ligação direta ao banco e o extrato podem usar datas ou textos um pouco diferentes para o mesmo movimento
+  const B=S.set.bank||{},since=(B.since||{})[ia]||'',aA=acc(ia).anchor,cover=(B.cov||{})[ia]||(!since&&aA&&aA.i?aA.d:'');
+  if((cl||since)&&left.length){const ds=parsed.map(p=>p.d).sort(),lo=ds[0],hi=ds[ds.length-1],rest=csv.filter(t=>!used.has(t.id)&&dDiff(lo,t.d)>=-1&&dDiff(t.d,hi)>=-4),F=[];
+    left.forEach((p,i)=>{for(const t of rest){if(Math.abs(t.a-p.a)>.004)continue;const g=Math.abs(dDiff(t.d,p.d));if(g>4)continue;const l=likely(p.n,t.n);if(l||(cl&&cover&&p.d<=cover))F.push({i,t,g:g+(l?0:10)})}});
+    F.sort((a,b)=>a.g-b.g);const fi=new Set();for(const f of F){if(fi.has(f.i)||used.has(f.t.id))continue;fi.add(f.i);used.add(f.t.id);pairs.push({p:left[f.i],t:f.t})}left=left.filter((p,i)=>!fi.has(i))}
+  const known=pairs.length;
   const C=[];left.forEach((p,i)=>{for(const t of open){if(Math.sign(t.a)!==Math.sign(p.a))continue;const g=dDiff(t.d,p.d);if(g<-2||g>(t.src==='bank'?6:5))continue;
-    const o=pairOf(t),same=t.n?likely(p.n,t.n)||(t.c==='transf'&&autoCat(p.n,Math.sign(p.a))==='transf')||(ATM(p.n)&&o&&o.acc==='numerario'):autoCat(p.n,Math.sign(p.a))===t.c,df=Math.abs(t.a-p.a);
+    const o=pairOf(t),same=t.n?likely(p.n,t.n)||paired(t.n,p.n)||(t.c==='transf'&&autoCat(p.n,Math.sign(p.a))==='transf')||(ATM(p.n)&&o&&o.acc==='numerario'):autoCat(p.n,Math.sign(p.a))===t.c,df=Math.abs(t.a-p.a);
     const other=(t.acc||'pessoal')!==ia;if(other){if(df<.005&&g>=0&&likely(p.n,t.n))C.push({i,t,g,r:1.5});continue}   // Apple Pay registado noutra conta
     if(df<.005)C.push({i,t,g,r:same?0:2});else if(same&&df<=(isFx(t)?Math.abs(p.a)*.6:Math.max(1,Math.abs(p.a)*.05)))C.push({i,t,g,r:1})}});
   C.sort((a,b)=>a.r-b.r||Math.abs(a.g)-Math.abs(b.g));
   const ui=new Set(),ut=new Set(),links=[],doubts=[];
   for(const c of C){if(ui.has(c.i)||ut.has(c.t.id))continue;ui.add(c.i);ut.add(c.t.id);const x={p:left[c.i],t:c.t};if(c.r===0)links.push(x);else doubts.push({...x,why:c.r===1?'valor':c.r===1.5?'conta':'nome',same:c.r<2||c.t.src==='bank'})}
-  return{known,fresh:left.filter((p,i)=>!ui.has(i)),links,doubts};
+  return{known,pairs,fresh:left.filter((p,i)=>!ui.has(i)),links,doubts};
 }
 // anular a última importação
 const lastImp=()=>{const u=lget('imp');return u&&session&&u.uid===session.user.id?u:null};
 function undoImport(){const u=lastImp();if(!u)return;for(const id of u.ids)removeTx(id);for(const t of u.prev){removeTx(t.id);putTx(t)}
-  const A=S.set.accounts.find(a=>a.id===u.acc);if(A){A.anchor=u.anchor;A.number=u.number}ldel('imp');save('settings');render();toast('Importação anulada')}
+  const A=S.set.accounts.find(a=>a.id===u.acc);if(A){A.anchor=u.anchor;A.number=u.number}if(u.bk&&S.set.bank){if(S.set.bank.since)delete S.set.bank.since[u.acc];S.set.bank.auto=0;bkUndo(u.bk)}ldel('imp');save('settings');render();toast('Importação anulada')}
 let xlsxP=null;
 const loadXLSX=()=>xlsxP||(xlsxP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='lib/xlsx.full.min.js';s.onload=res;s.onerror=()=>{xlsxP=null;rej(new Error('xlsx'))};document.head.append(s)}));
 let pdfP=null;
@@ -1044,58 +1054,140 @@ async function importFile(file){
   if(!rows.length){toast('O ficheiro está vazio.');return}
   importSheet(rows,detect(rows));
 }
+// categoria de um movimento novo vindo do banco
+function impCat(p,A){if(!counts(A))return'transf';const c=autoCat(p.n,p.ref?-1:Math.sign(p.a))||(p.a<0||p.ref?'outros':'outros-r');
+  if(ATM(p.n)&&p.a<0&&acc('numerario').id==='numerario'&&acc('numerario').cash)return'transf';
+  return A.incXfer&&p.a>0&&c==='transf'&&!PU(p.n)&&!ownPerson(p.n)?'contrib':c}
+// grava os novos e atualiza os que já estavam registados; devolve a data mais recente
+function applyImport(A,fresh,same,undo){
+  const touched=new Set();let newest='';
+  const add=t=>{const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);undo.ids.push(t.id)};
+  for(const p of fresh){const t={id:p.id||rid(),d:p.d,a:p.a,c:impCat(p,A),n:p.n.slice(0,140),src:'csv',acc:A.id};if(p.id&&findTx(p.id))continue;if(t.c==='contrib')ensureContrib();add(t);if(t.d>newest)newest=t.d;
+    const m=PU(t.n)?mirrorPU(t):ATM(t.n)&&t.c==='transf'?mirrorATM(t):null;if(m)add(m)}
+  for(const{p,t}of same){const o=pairOf(t),old=removeTx(t.id);if(!old)continue;undo.prev.push(old);const nt={...old,a:p.a,d:p.d,n:p.n.slice(0,140),src:'csv',acc:A.id,note:(old.note||'').replace(FXN,'')};const ym=nt.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(nt);touched.add(ym);touched.add(old.d.slice(0,7));if(nt.d>newest)newest=nt.d;
+    if(o&&!fromBank(o)&&Math.abs(o.a+p.a)>.004){const q=removeTx(o.id);undo.prev.push(q);putTx({...q,a:-p.a})}}
+  for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
+  S.set.months.sort();return newest;
+}
 function importSheet(rows,det,fixed){
-  const{h,map}=det;let inv=false,res=[],links=[],doubts=[];
+  const{h,map}=det;let inv=false,res=[],links=[],doubts=[],prs=[];
   const fnum=(fixed&&fixed.num)||det.num||'';let ia=(fnum&&(S.set.accounts.find(a=>a.number===fnum)||{}).id)||'pessoal',bal=null;
   const ncol=Math.max(1,...rows.slice(0,60).map(r=>r.length));
   const hdr=i=>{const v=h>=0?String(rows[h][i]??'').trim():'';return v||'Coluna '+(i+1)};
   const sel=(k,l)=>`<div><label class="f" for="m-${k}">${l}</label><select id="m-${k}" data-k="${k}"><option value="-1">—</option>${Array.from({length:ncol},(_,i)=>`<option value="${i}"${map[k]===i?' selected':''}>${esc(hdr(i))}</option>`).join('')}</select></div>`;
-  openSheet(`<div class="ss"><h2>Importar movimentos</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
-  <label class="f" for="m-acc">Conta</label><select id="m-acc">${S.set.accounts.map(a=>`<option value="${esc(a.id)}"${a.id===ia?' selected':''}>${esc(a.name)}</option>`).join('')}</select>
-  ${fixed?`<p class="note">Extrato do ActivoBank em PDF reconhecido${fixed.num?' (conta terminada em '+esc(fixed.num.slice(-4))+')':''}. Os valores foram conferidos com o saldo de cada linha${fixed.sections.length?', e o saldo final atualiza o saldo da conta':''}.</p>`:`<p class="note">${det.num?'Movimentos da conta terminada em '+esc(det.num.slice(-4))+'. ':''}</p>
+  const bk=!!(fixed&&fixed.bank);if(bk)ia=fixed.acc;
+  openSheet(`<div class="ss"><h2>${bk?'Juntar à '+esc(acc(ia).name):'Importar movimentos'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
+  ${bk?'':`<label class="f" for="m-acc">Conta</label><select id="m-acc">${S.set.accounts.map(a=>`<option value="${esc(a.id)}"${a.id===ia?' selected':''}>${esc(a.name)}</option>`).join('')}</select>`}
+  ${bk?`<p class="note">Vieram do ActivoBank. Ainda nada mudou nas tuas contas: confirma e só depois os junto. Saldo no banco: <b>${eur(fixed.sections[0].v)}</b>.</p>`:fixed?`<p class="note">Extrato do ActivoBank em PDF reconhecido${fixed.num?' (conta terminada em '+esc(fixed.num.slice(-4))+')':''}. Os valores foram conferidos com o saldo de cada linha${fixed.sections.length?', e o saldo final atualiza o saldo da conta':''}.</p>`:`<p class="note">${det.num?'Movimentos da conta terminada em '+esc(det.num.slice(-4))+'. ':''}</p>
   <details class="more2" style="margin-top:4px"${map.d>=0&&map.n>=0&&(map.a>=0||map.deb>=0)?'':' open'}><summary>Colunas do ficheiro</summary><p class="note" style="margin:0">Usa Montante, ou Débito e Crédito se o extrato os separar.</p><div class="grid2">${sel('d','Data')}${sel('n','Descrição')}${sel('a','Montante')}${sel('s','Saldo (opcional)')}${sel('deb','Débito')}${sel('cre','Crédito')}</div>
   <label class="ck"><input type="checkbox" id="inv"> Inverter sinal (se as despesas aparecerem como receitas)</label></details>`}
   <div id="pv"></div><div class="actions"><button class="btn y" id="iok">Importar</button></div>`,el=>{
     const ok=el.querySelector('#iok'),pv=el.querySelector('#pv');
     const calc=()=>{
       if(map.d<0||(map.a<0&&map.deb<0&&map.cre<0)){pv.innerHTML='<p class="note">Escolhe a coluna da data e a do montante (ou débito/crédito).</p>';ok.disabled=true;return}
-      const parsed=build(rows,h,map,inv),M=matchImport(parsed,ia),A=acc(ia);res=M.fresh;links=M.links;doubts=M.doubts;
+      const parsed=fixed&&fixed.parsed||build(rows,h,map,inv),M=matchImport(parsed,ia,fixed&&fixed.cl),A=acc(ia);prs=M.pairs;res=M.fresh;links=M.links;doubts=M.doubts;
       bal=null;for(const p of parsed)if(p.s!=null&&(!bal||p.d>=bal.d))bal={d:p.d,v:p.s};
       paintOk();const org=t=>t.src==='bank'?'Apple Pay':'registado à mão';
-      const line=p=>{const c=cat(newCat(p,A));return `<div class="tx" style="cursor:default">${icon(c,p.n)}<span class="t"><b>${esc(dispName({n:p.n,c:c.id})||'Sem descrição')}</b><span>${esc(c.name)} · ${fmtD(p.d)}</span></span><span class="amt ${p.a>0?'pos':''}">${eur(p.a)}</span></div>`};
+      const line=p=>{const c=cat(impCat(p,A));return `<div class="tx" style="cursor:default">${icon(c,p.n)}<span class="t"><b>${esc(dispName({n:p.n,c:c.id})||'Sem descrição')}</b><span>${esc(c.name)} · ${fmtD(p.d)}</span></span><span class="amt ${p.a>0?'pos':''}">${eur(p.a)}</span></div>`};
       pv.innerHTML=(bal&&!fixed?`<p class="note" style="margin:0 0 6px">Saldo da conta a ${fmtD(bal.d)}: <b>${eur(bal.v)}</b> (atualiza o saldo de ${esc(A.name)})</p>`:'')+
         `<div class="mtot" style="margin:12px 0"><div style="background:var(--bg)"><span>Novos</span><b>${res.length}</b></div><div style="background:var(--bg)"><span>Ligados</span><b>${links.length}</b></div><div style="background:var(--bg)"><span>Já existiam</span><b>${M.known}</b></div></div>`+
-        (doubts.length?`<h3 style="margin:14px 0 2px;font-size:16px">Confirma ${doubts.length===1?'esta ligação':'estas '+doubts.length+' ligações'}</h3><p class="note" style="margin:0 0 6px">Parecem ser o mesmo movimento, mas há uma diferença: ${[['valor','o valor'],['nome','o nome'],['conta','a conta']].filter(([k])=>doubts.some(x=>x.why===k)).map(x=>x[1]).join(' ou ')}.</p>`+doubts.map((x,i)=>`<div style="border-top:1px solid var(--line);padding:10px 0"><div class="ss"><span style="min-width:0"><b style="font-weight:600">${esc(dispName(x.t))}</b><br><span class="note">${org(x.t)}${x.why==='conta'?' na '+esc(accOf(x.t).name):''} · ${fmtD(x.t.d)}</span></span><span class="amt">${eur(x.t.a)}</span></div><div class="ss" style="margin-top:4px"><span style="min-width:0"><b style="font-weight:600">${esc(dispName({n:x.p.n,c:''}))}</b><br><span class="note">extrato · ${fmtD(x.p.d)}</span></span><span class="amt">${eur(x.p.a)}</span></div>
+        (doubts.length?`<h3 style="margin:14px 0 2px;font-size:16px">Confirma ${doubts.length===1?'esta ligação':'estas '+doubts.length+' ligações'}</h3><p class="note" style="margin:0 0 6px">Parecem ser o mesmo movimento, mas há uma diferença: ${[['valor','o valor'],['nome','o nome'],['conta','a conta']].filter(([k])=>doubts.some(x=>x.why===k)).map(x=>x[1]).join(' ou ')}.</p>`+doubts.map((x,i)=>`<div style="border-top:1px solid var(--line);padding:10px 0"><div class="ss"><span style="min-width:0"><b style="font-weight:600">${esc(dispName(x.t))}</b><br><span class="note">${org(x.t)}${x.why==='conta'?' na '+esc(accOf(x.t).name):''} · ${fmtD(x.t.d)}</span></span><span class="amt">${eur(x.t.a)}</span></div><div class="ss" style="margin-top:4px"><span style="min-width:0"><b style="font-weight:600">${esc(dispName({n:x.p.n,c:''}))}</b><br><span class="note">${bk?'banco':'extrato'} · ${fmtD(x.p.d)}</span></span><span class="amt">${eur(x.p.a)}</span></div>
           <div class="seg" style="margin-top:8px" role="group" aria-label="É o mesmo movimento?"><button type="button" data-db="${i}|1" aria-pressed="${x.same}">É o mesmo</button><button type="button" data-db="${i}|0" aria-pressed="${!x.same}">São diferentes</button></div></div>`).join(''):'')+
         (links.length?`<details class="more2"><summary>Ligados ao que já tinhas (${links.length})</summary>${links.map(({p,t})=>`<p class="note" style="margin:6px 0">${esc(dispName(t))} · ${org(t)} a ${fmtD(t.d)} → <b>${esc(p.n)}</b> · ${fmtD(p.d)} · ${eur(p.a)}</p>`).join('')}</details>`:'')+
         (res.length?`<details class="more2"${links.length||doubts.length?'':' open'}><summary>Novos (${res.length})</summary>${res.map(line).join('')}</details>`:'');
     };
-    const paintOk=()=>{const canBal=(fixed&&fixed.sections.length)||bal,nn=res.length+links.length+doubts.length;ok.disabled=!nn&&!canBal;ok.textContent=nn?'Importar '+nn:(canBal?'Atualizar saldo':'Importar')};
-    const newCat=(p,A)=>{if(!counts(A))return'transf';const c=autoCat(p.n,p.ref?-1:Math.sign(p.a))||(p.a<0||p.ref?'outros':'outros-r');
-      if(ATM(p.n)&&p.a<0&&acc('numerario').id==='numerario'&&acc('numerario').cash)return'transf';
-      return A.incXfer&&p.a>0&&c==='transf'&&!PU(p.n)&&!ownPerson(p.n)?'contrib':c};
+    const paintOk=()=>{const canBal=(fixed&&fixed.sections.length)||bal,nn=res.length+links.length+doubts.length;ok.disabled=!nn&&!canBal;ok.textContent=nn?(bk?'Juntar ':'Importar ')+nn:(canBal?(bk?'Confirmar':'Atualizar saldo'):'Importar')};
     el.addEventListener('click',e=>{const b=e.target.closest('[data-db]');if(!b)return;const[i,v]=b.dataset.db.split('|');doubts[+i].same=v==='1';b.parentNode.querySelectorAll('[data-db]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
     el.addEventListener('change',e=>{if(e.target.id==='m-acc'){ia=e.target.value;calc();return}const k=e.target.dataset&&e.target.dataset.k;if(k){map[k]=+e.target.value;calc()}else if(e.target.id==='inv'){inv=e.target.checked;calc()}});
     calc();
     ok.onclick=()=>{
-      const touched=new Set();let newest='';
       const A=acc(ia);
       const undo={uid:session.user.id,at:TODAY(),acc:A.id,name:A.name,ids:[],prev:[],anchor:A.anchor?clone(A.anchor):null,number:A.number};
-      const add=t=>{const ym=t.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(t);touched.add(ym);undo.ids.push(t.id)};
       const same=links.concat(doubts.filter(x=>x.same)),fresh=res.concat(doubts.filter(x=>!x.same).map(x=>x.p));
-      for(const p of fresh){const t={id:rid(),d:p.d,a:p.a,c:newCat(p,A),n:p.n.slice(0,140),src:'csv',acc:A.id};if(t.c==='contrib')ensureContrib();add(t);if(t.d>newest)newest=t.d;
-        const m=PU(t.n)?mirrorPU(t):ATM(t.n)&&t.c==='transf'?mirrorATM(t):null;if(m)add(m)}
-      for(const{p,t}of same){const o=pairOf(t),old=removeTx(t.id);if(!old)continue;undo.prev.push(old);const nt={...old,a:p.a,d:p.d,n:p.n.slice(0,140),src:'csv',acc:A.id,note:(old.note||'').replace(FXN,'')};const ym=nt.d.slice(0,7);(S.months[ym]=S.months[ym]||[]).push(nt);touched.add(ym);touched.add(old.d.slice(0,7));if(nt.d>newest)newest=nt.d;
-        if(o&&!fromBank(o)&&Math.abs(o.a+p.a)>.004){const q=removeTx(o.id);undo.prev.push(q);putTx({...q,a:-p.a})}}
-      for(const ym of touched){if(!S.set.months.includes(ym))S.set.months.push(ym);save('m-'+ym)}
-      S.set.months.sort();if(newest)S.cur=newest.slice(0,7);
+      for(const x of doubts)if(x.same&&x.why==='nome'&&x.t.src==='bank'&&x.t.n)(S.set.same=S.set.same||{})[pairK(x.t.n,x.p.n)]=1;
+      const newest=applyImport(A,fresh,same,undo);if(newest&&!(fixed&&fixed.bank))S.cur=newest.slice(0,7);
       if(fixed&&fixed.sections.length){const sec=fixed.sections.filter(x=>!x.num||x.num===fixed.num).pop()||fixed.sections[fixed.sections.length-1];if(fixed.num&&!A.number)A.number=fixed.num;if(!A.anchor||A.anchor.d<=sec.end)A.anchor={d:sec.end,v:sec.v,i:1};save('settings')}
       if(!fixed&&bal){if(fnum&&!A.number)A.number=fnum;if(!A.anchor||A.anchor.d<=bal.d)A.anchor={d:bal.d,v:bal.v,i:1};save('settings')}
-      lset('imp',undo);closeSheet();toast(fresh.length||same.length?`${fresh.length} novos${same.length?' e '+same.length+' ligados':''} em ${A.name}`:'Saldo de '+A.name+' atualizado',undoImport);
+      if(bk)undo.bk=fixed.parsed.map(p=>[p.k.num,p.k.ref]);
+      if(!bk||fresh.length||same.length)lset('imp',undo);closeSheet();if(bk){fixed.done([...prs,...same].map(x=>({k:x.p.k,t:x.t.id})).concat(fresh.map(p=>({k:p.k,t:p.id}))));return}toast(fresh.length||same.length?`${fresh.length} novos${same.length?' e '+same.length+' ligados':''} em ${A.name}`:'Saldo de '+A.name+' atualizado',undoImport);
       if(location.hash!=='#inicio')location.hash='inicio';else render();
     };
   });
 }
+
+/* ---------- ligação direta ao ActivoBank ---------- */
+// o servidor vai buscar os movimentos lançados e deixa-os em fin_bank_tx; aqui são comparados com o que já tens, como num extrato
+let bk=null,bkUrl='',bkAt=0,bkBusy=false,bkWait=0;const bkHold=new Set();
+const bkOn=()=>!!(S.set.bank&&S.set.bank.on),bkAcc=n=>S.set.accounts.find(a=>a.number&&a.number===n);
+async function bkCall(op,body){
+  let{data}=await sb.auth.getSession();const tk=data&&data.session&&data.session.access_token||session.access_token;
+  const r=await fetch(FN+'?bk='+op,{method:'POST',headers:{apikey:PROJ.n.key,Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:JSON.stringify(body||{})}),j=await r.json().catch(()=>({}));
+  if(!r.ok||j.error){const e=new Error(j.error||'O servidor não respondeu.');e.msg=1;throw e}return j}
+async function bkRows(){const{data,error}=await sb.from('fin_bank_tx').select('num,ref,d,a,n').eq('done',false).order('d').limit(2000);if(error)throw error;return data||[]}
+const bkParse=r=>{const raw=String(r.n||'').replace(/\s+/g,' ').trim();return{id:'bk-'+r.num.slice(-4)+'-'+r.ref.replace(/[^\w.-]/g,''),d:r.d,a:Math.round(+r.a*100)/100,n:cleanDesc(raw).slice(0,140),ref:/^CRED\.\s/i.test(raw)&&+r.a>0,k:r}};
+// l: [{k: linha do banco, t: id do movimento na app}]
+async function bkDone(l){for(let i=0;i<l.length;i+=40){const rs=await Promise.all(l.slice(i,i+40).map(x=>sb.from('fin_bank_tx').update({done:true,tx:x.t}).eq('num',x.k.num).eq('ref',x.k.ref)));const e=rs.find(r=>r.error);if(e)throw e.error}}
+const bkSaved=async()=>{for(let i=0;i<12&&pending();i++){await flush();if(pending())await new Promise(r=>setTimeout(r,400))}return!pending()};
+async function bkClaims(rows){const ds=rows.map(r=>r.d).sort();if(!ds.length)return new Set();const{data,error}=await sb.from('fin_bank_tx').select('tx').eq('done',true).gt('d',iso(new Date(Date.parse(ds[0]+'T12:00')-12*864e5))).limit(3000);if(error)throw error;return new Set((data||[]).map(x=>x.tx).filter(Boolean))}
+async function bkUndo(l){try{for(const num of new Set(l.map(x=>x[0]))){const rf=l.filter(x=>x[0]===num).map(x=>x[1]);for(let i=0;i<rf.length;i+=80)await sb.from('fin_bank_tx').update({done:false,tx:null}).eq('num',num).in('ref',rf.slice(i,i+80))}bk=null}catch(e){console.warn('banco',e)}}
+// o saldo do banco passa a ser a base da conta; compras ainda não lançadas continuam a somar por cima
+function bkBal(A,b){if(!b||!b.bal||!isFinite(+b.bal.v))return false;const d=b.ate&&b.ate>b.bal.d?b.ate:b.bal.d;if(A.anchor&&(A.anchor.d>d||(A.anchor.d===d&&A.anchor.v===b.bal.v&&A.anchor.i)))return false;A.anchor={d,v:b.bal.v,i:1};return true}
+const bkSet=o=>{S.set.bank={...(S.set.bank||{}),...o}};
+async function bkLoad(op){bk={...(bk||{}),wait:1};try{const r=await bkCall(op||'status');const rows=r.todo?await bkRows():[];bk={...r,rows,cl:await bkClaims(rows)};bkAt=Date.now();if(!!r.on!==bkOn()){bkSet({on:r.on?1:0});save('settings')}}
+  catch(e){bk={...(bk||{}),wait:0,fail:e.msg?e.message:'Não consegui falar com o servidor. Verifica a internet.'}}if(S.sp==='banco'&&!$('.sheet-bg'))render();return bk}
+// confirmar os movimentos de uma conta, com a mesma janela do extrato
+function bkSheet(num){const A=bkAcc(num),b=bk&&(bk.accounts||[]).find(x=>x.num===num);if(!A||!b||!b.bal)return;const rows=bk.rows.filter(r=>r.num===num),ps=rows.map(bkParse),cov=A.anchor&&A.anchor.i?A.anchor.d:'';
+  importSheet([],{h:-1,map:{d:0,n:0,a:0},num},{bank:1,acc:A.id,num,parsed:ps,cl:bk.cl||new Set(),sections:[{num,end:b.ate&&b.ate>b.bal.d?b.ate:b.bal.d,v:b.bal.v}],done:cl=>{
+    const f=ps.map(p=>p.d).sort()[0]||b.bal.d,s0=(S.set.bank||{}).since||{};const c0=(S.set.bank||{}).cov||{};bkSet({cov:{...c0,[A.id]:c0[A.id]||cov},since:{...s0,[A.id]:s0[A.id]&&s0[A.id]<f?s0[A.id]:f}});for(const r of rows)bkHold.delete(r.ref);
+    const left=(bk.accounts||[]).some(x=>x.num!==num&&bkAcc(x.num)&&!((S.set.bank.since||{})[bkAcc(x.num).id]));if(!left&&S.set.bank.auto===undefined)bkSet({auto:1});
+    save('settings');bk={...bk,rows:bk.rows.filter(r=>r.num!==num)};render();toast(A.name+' está igual ao banco');
+    bkSaved().then(ok=>ok&&bkDone(cl)).catch(()=>{}).then(()=>bkLoad())}})}
+// sozinho, ao abrir a app: junta os que não deixam dúvidas; os outros esperam por ti
+async function bkAuto(){
+  if(bkBusy||PR!=='n'||!sb||!session||!ready||!bkOn()||!S.set.bank.auto||Date.now()-bkAt<12e4||S.sp==='banco')return;bkBusy=true;
+  try{
+    let r=await bkCall('status');bkAt=Date.now();if(!r.on){bkSet({on:0});save('settings');return}
+    if(!r.exp&&(!r.sync||Date.now()-Date.parse(r.sync)>2*36e5))r=await bkCall('sync').catch(()=>r);
+    const rows=r.todo?await bkRows():[],cl=await bkClaims(rows);if($('.sheet-bg')||$('.ask')||pulling){bkAt=0;return}
+    bk={...r,rows,cl};let n=0,ch=false;const fin=[];bkHold.clear();
+    for(const b of r.accounts){const A=bkAcc(b.num);if(!A||!((S.set.bank.since||{})[A.id]))continue;const rs=rows.filter(x=>x.num===b.num),ps=rs.map(bkParse),M=matchImport(ps,A.id,cl);
+      if(M.fresh.length||M.links.length){applyImport(A,M.fresh,M.links,{ids:[],prev:[]});n+=M.fresh.length;ch=true}
+      for(const x of M.doubts)bkHold.add(x.t.id);fin.push(...M.pairs.concat(M.links).map(x=>({k:x.p.k,t:x.t.id})),...M.fresh.map(p=>({k:p.k,t:p.id})));if(bkBal(A,b))ch=true}
+    const fs=new Set(fin.map(x=>x.k));bk.rows=rows.filter(x=>!fs.has(x));if(ch)save('settings');render();if(n)toast(n===1?'1 movimento novo do banco':n+' movimentos novos do banco');
+    if(fin.length&&await bkSaved())await bkDone(fin)
+  }catch(e){console.warn('banco',e)}finally{bkBusy=false}}
+const bkTodo=()=>{if(!bk||!bk.rows||!bkOn())return 0;return bk.rows.filter(r=>bkAcc(r.num)).length};
+async function bkAct(k,b){
+  const off=()=>{b.disabled=true},say=e=>{toast(e&&e.msg?e.message:'Não consegui: '+(e&&e.message||e));if(S.sp==='banco')render()};
+  if(k==='pem'){$('#pemf').click();return}
+  if(k==='go'){off();try{bkUrl=(await bkCall('start')).url||'';if(!/^https:\/\//.test(bkUrl))throw new Error('o banco não devolveu um endereço');bkPoll();render()}catch(e){say(e)}return}
+  if(k==='chk'){off();await bkLoad();if(!bk.on)toast('Ainda não está ligado. Termina a autorização no banco.');return}
+  if(k==='sync'){off();b.textContent='A atualizar…';await bkLoad('sync');if(bk.fail)toast(bk.fail);else if(S.set.bank&&S.set.bank.auto){S.sp='';bkAt=0;await bkAuto();S.sp='banco';render()}return}
+  if(k==='off'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: desligar do banco';return}off();try{bk={...(await bkCall('off')),rows:[]};bkUrl='';bkSet({on:0});save('settings');render();toast('Ligação ao banco desligada')}catch(e){say(e)}return}
+  if(k.startsWith('rev:'))bkSheet(k.slice(4))}
+// enquanto autorizas no banco, espera pelo regresso
+function bkPoll(){clearInterval(bkWait);const t0=Date.now();bkWait=setInterval(async()=>{if(document.hidden)return;if(S.sp!=='banco'||Date.now()-t0>15*6e4){clearInterval(bkWait);return}const was=bk&&bk.until;const r=await bkCall('status').catch(()=>null);if(r&&r.on&&!r.exp&&r.until!==was){clearInterval(bkWait);bkUrl='';await bkLoad();toast('ActivoBank ligado')}},4000)}
+async function pemPick(f){if(!f)return;let pem='';try{pem=f.size<2e4?await f.text():''}catch(e){}const m=f.name.toLowerCase().match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/);
+  if(!/PRIVATE KEY/.test(pem)){toast('Este ficheiro não é a chave .pem.');return}
+  const send=async app=>{toast('A verificar a chave…');try{bk={...(await bkCall('key',{app,pem})),rows:[]};render();toast('Chave aceite')}catch(e){toast(e.msg?e.message:'Não consegui enviar a chave.')}};
+  if(m)return send(m[0]);
+  openSheet(`<div class="ss"><h2>Código da aplicação</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note">É o código que aparece ao lado do nome da aplicação na Enable Banking.</p><label class="f" for="bapp">Código</label><input id="bapp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000"><div class="actions"><button class="btn y" id="bappk">Continuar</button></div>`,el=>{el.querySelector('#bappk').onclick=()=>{const v=el.querySelector('#bapp').value.trim().toLowerCase();closeSheet();send(v)}})}
+function vBanco(back){
+  if(!bk){bk={wait:1};setTimeout(bkLoad,0)}
+  const L=bk.key===undefined&&bk.on===undefined,step=(n,h,b)=>`<div class="lgs"><span class="lgn">${n}</span><span class="sl"><b>${h}</b>${b}</span></div>`,H=back('Ligação ao ActivoBank');
+  if(L)return H+`<div class="card"><p class="note">${bk.fail?esc(bk.fail):'A carregar…'}</p></div>`;
+  const when=x=>new Date(x).toLocaleString('pt-PT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}),open=`<div class="actions" style="margin:8px 0 14px 38px${bkUrl?';display:grid;gap:8px':''}">${bkUrl?`<a class="btn y" href="${esc(bkUrl)}" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">Abrir o ActivoBank</a><button type="button" class="btn g" data-bk="chk">Já autorizei</button>`:`<button type="button" class="btn y" data-bk="go"${bk.key?'':' disabled'}>${bk.exp?'Autorizar outra vez':'Autorizar no ActivoBank'}</button>`}</div>`;
+  if(!bk.on||bk.exp)return H+`${bk.exp?'<div class="card" style="border:1px solid var(--bad)"><b class="over">A autorização do banco terminou</b><p class="note" style="margin:4px 0 0">Os teus dados estão todos cá. Autoriza outra vez para continuarem a entrar movimentos.</p></div>':'<p class="note">Os movimentos da Pessoal e da Conjunta passam a entrar sozinhos, sem extratos. A app só consegue ler: não faz pagamentos nem transferências.</p>'}
+    <div class="card">${bk.key?step(1,'Chave guardada','<small>Está cifrada no teu servidor.</small>')+'<button type="button" class="lk" data-bk="pem" style="margin:0 0 10px 38px;color:var(--acct)">Trocar a chave</button>':step(1,'Escolhe a chave','<small>O ficheiro .pem que a Enable Banking te deu, em Ficheiros → Transferências. Fica cifrado no teu servidor e não volta a ser mostrado.</small>')+'<div class="actions" style="margin:8px 0 14px 38px"><button type="button" class="btn y" data-bk="pem">Escolher ficheiro</button></div>'}
+      ${step(2,'Autoriza no ActivoBank','<small>Abre a página do banco para confirmares, e depois voltas aqui. É preciso repetir de tempos a tempos, no máximo de 6 em 6 meses. A app avisa-te.</small>')}${open}
+      ${step(3,'Confirma os primeiros movimentos','<small>Mostro-te o que é novo e o que já tinhas, antes de juntar.</small>')}</div>`;
+  const first=bk.accounts.some(b=>bkAcc(b.num)&&!((S.set.bank||{}).since||{})[bkAcc(b.num).id]);
+  return H+`<div class="card"><b>Ligado</b><p class="note" style="margin:4px 0 0">${bk.sync?'Atualizado '+when(bk.sync):'Ainda sem dados'}${bk.until?' · autorização até '+new Date(bk.until).toLocaleDateString('pt-PT',{day:'numeric',month:'long',year:'numeric'}):''}</p>${bk.err||bk.fail?`<p class="note over" style="margin:6px 0 0">${esc(bk.err||bk.fail)}</p>`:''}
+    <div class="actions" style="margin-top:12px"><button type="button" class="btn g" data-bk="sync">Atualizar agora</button></div></div>
+    <h3 class="sgh">Contas</h3><div class="list">${bk.accounts.map(b=>{const A=bkAcc(b.num),n=bk.rows.filter(r=>r.num===b.num).length,nw=A&&!((S.set.bank||{}).since||{})[A.id];
+      return `<div class="row" style="min-height:64px"><span class="sl"><b style="font-weight:600">${A?esc(A.name):'Conta …'+esc(b.num.slice(-4))}</b><small style="white-space:normal">${A?(b.bal?'<span class="mv">'+eur(b.bal.v)+'</span> no banco':'sem saldo')+(n?` · ${n} por ${nw?'juntar':'confirmar'}`:nw?'':' · em dia'):'Escreve o n.º '+esc(b.num)+' na conta certa, em Contas'}</small></span>${A&&b.bal&&(n||nw)?`<button type="button" class="btn y" data-bk="rev:${esc(b.num)}" style="min-height:40px;padding:0 16px">Rever</button>`:''}</div>`}).join('')}</div>
+    ${first?'<p class="note" style="margin:8px">Revê cada conta uma vez. A partir daí os movimentos sem dúvidas juntam-se sozinhos.</p>':`<div class="card tg0" style="margin-top:14px;padding-top:4px;padding-bottom:4px"><label class="tgl"><span class="sl"><span>Juntar movimentos sozinho</span><small style="white-space:normal">Só pergunto quando não tenho a certeza de ser o mesmo.</small></span><input type="checkbox" id="bkauto"${S.set.bank&&S.set.bank.auto?' checked':''}><i></i></label></div>`}
+    <button type="button" class="lk" data-bk="off" style="margin:14px 8px;color:var(--bad)">Desligar do banco</button>`}
 
 /* ---------- interface ---------- */
 let tt;
@@ -1415,7 +1507,8 @@ const homeSet=()=>{const h=Array.isArray(S.set.home)?S.set.home.filter(k=>HB[k])
 function hAvisos(){
   const chev='<svg class="chv" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',row=(id,bg,path,l,s,v)=>`<button type="button" class="avr" id="${id}"><span class="sic" style="background:${bg}"><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></span><span class="sl"><b>${l}</b><small>${s}</small></span>${v}${chev}</button>`,out=[];
   if(PR==='a')out.push(row('mvc','#8fb3c9','<path d="M4 7h13l-3-3M20 17H7l3 3"/>','Mudar para a conta da Couple','Leva menos de um minuto',''));
-  const cm=closeDue();if(cm)out.push(row('fchc','#e9b9a6','<path d="M8 2v4M16 2v4M3 9h18"/><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M9 15l2 2 4-4"/>',`Fecho de ${MES[+cm.slice(5)-1]}`,'O teu mês num minuto',''));
+  const cm=closeDue();{const w=bkOn()&&(S.set.bank.auto||S.set.bank.since)?bkTodo():0;if(w||(bkOn()&&bk&&bk.exp))out.push(row('bkc','#8fb3c9','<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>',bk.exp?'Renova a ligação ao banco':'Movimentos do banco',bk.exp?'A autorização terminou':'São os mesmos que já registaste?',w?`<span class="bdg w">${w}</span>`:''))}
+  if(cm)out.push(row('fchc','#e9b9a6','<path d="M8 2v4M16 2v4M3 9h18"/><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M9 15l2 2 4-4"/>',`Fecho de ${MES[+cm.slice(5)-1]}`,'O teu mês num minuto',''));
   const r=reviewItems(),n=r.dup.length+r.stale.length+r.un.length+r.fx.length+r.pay.length+r.up.length;
   if(n)out.push(row('revc','#e6c79a','<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>','Por rever',revText(r),`<span class="bdg w">${n}</span>`));
   const o=owes();if(o.length){const p=[...new Set(o.map(x=>x.w.n))];out.push(row('owec','#a3c4a8','<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.600 3-5.500 6.500-5.500s5.900 1.900 6.500 5.500M16 5.200a3.500 3.500 0 0 1 0 5.800M18.500 14.800c1.700.9 2.700 2.600 3 5.200"/>','Quem te deve',esc(p.slice(0,3).join(', '))+(p.length>3?' e mais '+(p.length-3):''),`<b class="mv" style="flex:none">${eur(o.reduce((s,x)=>s+x.w.v,0))}</b>`))}
@@ -1927,15 +2020,15 @@ async function pushTest(){const r=await fetch(FN+'?test',{method:'POST',headers:
 function agenda(){const N=S.set.notif||{},out=[],today=TODAY(),ty=today.slice(0,7),back=(d,n)=>iso(new Date(Date.parse(d+'T12:00')-n*864e5));if(!N.on)return out;
   if(N.pay){const by={};for(const x of nextPays(back(today,-35)))if(!x.late)(by[x.d]=by[x.d]||[]).push(x);
     for(const d in by){const l=by[d],v=back(d,1);if(v<today)continue;const nm=x=>dispName({n:x.r.n,c:x.r.c}),tot=l.reduce((s,x)=>s+x.a,0);out.push({k:'pay:'+d,at:v+'T18:00',title:l.length===1?'Amanhã sai: '+nm(l[0]):`Amanhã saem ${l.length} pagamentos`,body:l.length===1?`${eur(tot)} · ${acc(l[0].r.acc).name}`:`${eur(tot)}: ${l.map(nm).join(', ')}`.slice(0,180),go:'fixos'})}}
-  if(N.sal){const ds=[];for(let i=0;i<4;i++){const t=(S.months[shiftYm(ty,-i)]||[]).filter(isSal).sort((a,b)=>b.a-a.a)[0];if(t)ds.push(+t.d.slice(8))}
+  if(N.sal&&!(bkOn()&&S.set.bank.auto)){const ds=[];for(let i=0;i<4;i++){const t=(S.months[shiftYm(ty,-i)]||[]).filter(isSal).sort((a,b)=>b.a-a.a)[0];if(t)ds.push(+t.d.slice(8))}
     if(ds.length){const pd=median(ds);for(const ym of[ty,shiftYm(ty,1)]){if((S.months[ym]||[]).some(isSal))continue;const d=back(ym+'-'+pad(Math.min(pd,dimOf(ym))),-1);if(d>=today&&dDiff(today,d)<=35)out.push({k:'sal:'+ym,at:d+'T10:00',title:'Já recebeste o ordenado?',body:'Importa o extrato para atualizares as contas.',go:'importar'})}}}
-  if(N.mes){const nx=shiftYm(ty,1);out.push({k:'mes:'+ty,at:nx+'-01T10:00',title:cap(MES[+ty.slice(5)-1])+' acabou',body:'Importa o último extrato e vê quanto poupaste.',go:'mes='+ty})}
+  if(N.mes){const nx=shiftYm(ty,1);out.push({k:'mes:'+ty,at:nx+'-01T10:00',title:cap(MES[+ty.slice(5)-1])+' acabou',body:bkOn()?'Vê quanto poupaste.':'Importa o último extrato e vê quanto poupaste.',go:'mes='+ty})}
   return out.sort((a,b)=>a.at.localeCompare(b.at))}
 let agT;const agendaSoon=()=>{clearTimeout(agT);agT=setTimeout(()=>{if(!ready||PR!=='n'||!S.set)return;const a=agenda();if(stable(a)===stable(S.set.agenda||[]))return;S.set.agenda=a;OB.set=++OB.g;persist();updateSync();flushSoon()},1500)};
 // destino de uma notificação
 function openGo(go){const set=sp=>{location.hash='ajustes';setTimeout(()=>{S.sp=sp;history.pushState({sp},'');inSh=false;render();scrollTo(0,0)},80)};
   if(go.startsWith('tx=')){const id=go.slice(3),f=findTx(id);if(f)txSheet(f.t);else pull().then(()=>{const g=findTx(id);if(g)txSheet(g.t)})}
-  else if(go==='fixos')set('fixos');else if(go==='importar')location.hash='ajustes';else if(go.startsWith('mes='))fechoSheet(go.slice(4))}
+  else if(go==='fixos')set('fixos');else if(go==='banco')set('banco');else if(go==='importar')location.hash='ajustes';else if(go.startsWith('mes='))fechoSheet(go.slice(4))}
 let goLater='';{const m=location.hash.match(/^#go=(.+)$/);if(m){goLater=decodeURIComponent(m[1]);history.replaceState(null,'',location.pathname+'#inicio')}}
 const runGo=()=>{if(goLater&&ready&&!locked){const g=goLater;goLater='';setTimeout(()=>openGo(g),60)}};
 if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&typeof e.data.go==='string'&&e.data.go){goLater=e.data.go;runGo()}});
@@ -2001,6 +2094,7 @@ function vSet(){
     ${rules.length>8?`<label class="sbox" style="margin:10px 0"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="rq" placeholder="Procurar regra" aria-label="Procurar regra"></label>`:''}
     ${rules.length?Object.values(by).sort((a,b)=>a.c.name.localeCompare(b.c.name,'pt')).map(({c,l})=>`<div data-rg><div class="cgh"><span class="ci" style="background:${hex(c.color)};margin:0">${catSvg(c)}</span><b>${esc(c.name)}</b></div><div class="group">${l.sort((a,b)=>a[0].localeCompare(b[0])).map(([k,d])=>{const[n,dt]=nm(k);return `<button type="button" class="rq" data-re="${esc(d+'|'+k)}" data-s="${esc(norm(n+' '+k+' '+c.name))}"><span class="sl"><b style="font-weight:500">${esc(n)}</b><small>${d?'Entradas':'Despesas'}${dt?' · última a '+fmtD(dt):''}</small></span>${chev}</button>`}).join('')}</div></div>`).join(''):'<p class="empty">Ainda não há regras.</p>'}`}
   if(sp==='irs')return vIrs(back);
+  if(sp==='banco')return vBanco(back);
   if(sp==='fixos'){const R=recurring().sort((a,b)=>b.amount-a.amount),nr=Object.keys(S.set.notRecurring||{}),lim=iso(new Date(Date.now()+30*864e5)),nx=nextPays(lim,R),N=nx.filter(x=>!x.late),L=nx.filter(x=>x.late);
     const nmr=r=>esc(dispName({n:r.n,c:r.c})),row=(r,sub,v)=>`<button type="button" class="tx" data-fx="${esc(r.key)}">${icon(cat(r.c),r.n)}<span class="t"><b>${nmr(r)}</b><span>${sub}</span></span><span class="amt">${eur(v)}</span></button>`;
     return back('Despesas fixas')+(R.length?`<div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><span>Próximos 30 dias</span><b class="mv">${eur0(N.reduce((s,x)=>s+x.a,0))}</b></div><div class="kpi"><span>Num ano, cerca de</span><b class="mv">${eur0(R.reduce((s,r)=>s+perYear(r),0))}</b></div></div>
@@ -2031,7 +2125,7 @@ function vSet(){
     const tg=(k,l,s)=>`<label class="tgl"><span class="sl"><span>${l}</span><small style="white-space:normal">${s}</small></span><input type="checkbox" data-nt="${k}"${N[k]?' checked':''}><i></i></label>`;
     return back('Notificações')+(!sup?`<div class="card"><b>Aqui não dá para receber avisos</b><p class="note" style="margin:4px 0 0">${isIOS?'No iPhone, os avisos só funcionam com a app aberta a partir do ecrã principal: no Safari, Partilhar → Adicionar ao ecrã principal.':'Este browser não suporta notificações.'}</p></div>`
       :`<div class="card"><div class="ss"><span class="sl"><b>${on?'Ativas neste dispositivo':'Desligadas neste dispositivo'}</b><small style="white-space:normal">${on?'Chegam mesmo com a app fechada.':'Ativa em cada telemóvel ou computador onde as queres receber.'}</small></span></div><div class="actions" style="margin-top:12px">${on?'<button type="button" class="btn g" data-lg="poff">Desligar</button><button type="button" class="btn y" data-lg="ptest">Enviar teste</button>':'<button type="button" class="btn y" data-lg="pon">Ativar notificações</button>'}</div></div>`)
-    +(N.on?`<h3 class="sgh">Avisar-me quando</h3><div class="card tg0" style="padding-top:4px;padding-bottom:4px">${tg('buy','Uma compra do Apple Pay for registada','Confirma o valor e a categoria na hora.')}${tg('pay','Houver um pagamento fixo no dia seguinte','Na véspera, por volta das 18h.')}${tg('sal','O ordenado já devia ter chegado','Lembra-te de importar o extrato, no dia a seguir.')}${tg('mes','O mês acabar','No dia 1 de manhã.')}</div>`:'')}
+    +(N.on?`<h3 class="sgh">Avisar-me quando</h3><div class="card tg0" style="padding-top:4px;padding-bottom:4px">${tg('buy','Uma compra do Apple Pay for registada','Confirma o valor e a categoria na hora.')}${tg('pay','Houver um pagamento fixo no dia seguinte','Na véspera, por volta das 18h.')}${bkOn()?tg('sal','O ordenado entrar na conta','Até 6 horas depois de o banco o lançar.'):tg('sal','O ordenado já devia ter chegado','Lembra-te de importar o extrato, no dia a seguir.')}${tg('mes','O mês acabar','No dia 1 de manhã.')}</div>`:'')}
   if(sp==='cot'){const ps=S.set.accounts.filter(a=>a.type==='invest').flatMap(a=>(a.positions||[]).map(x=>({a,x})));
     return back('Cotações automáticas')+`<p class="note">Todos os dias úteis, depois do fecho da bolsa, o teu repositório vai buscar as cotações e a app atualiza as posições com ISIN configurado.${lastQuotes?` Última atualização: <b>${esc(new Date(lastQuotes).toLocaleString('pt-PT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</b>.`:''}</p>
     <div class="list">${ps.length?ps.map(({a,x})=>`<button class="tx" data-pe="${esc(a.id)}|${esc(x.id)}">${accIcon(a)}<span class="t"><b>${esc(x.name)}</b><span>${x.isin?esc(x.isin):'sem ISIN'} · ${x.auto?'automática':'manual'}${x.pd?' · '+fmtD(x.pd):''}</span></span><span class="amt">${eur3(x.price)}</span></button>`).join(''):'<p class="empty">Ainda não tens posições.</p>'}</div>`}
@@ -2051,6 +2145,7 @@ function vSet(){
   </div>
   <h3 class="sgh">Dados e segurança</h3><div class="sgrp">
     ${srow('dados',sico('#a3c4a8','<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'),'Cópia de segurança','',bkLine+' · automática semanal')}
+    ${PR==='n'?srow('banco',sico('#8fb3c9','<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>'),'Ligação ao ActivoBank',bkTodo()?`<em class="pb">${bkTodo()} por confirmar</em>`:bkOn()?'<span class="sv">ligada</span>':'','movimentos sem extratos'):''}
     ${PR==='n'?srow('lig',sico('#c9a7e8','<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18"/>'),'Apple Pay, MB WAY e widgets',S.set.apOld?'<em class="pb">endereço antigo</em>':'','atalho, cartões e Scriptable'):''}
     ${srow('cot',sico('#d6c29a','<path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/>'),'Cotações automáticas','',lastQuotes?'atualizado '+new Date(lastQuotes).toLocaleString('pt-PT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'todos os dias úteis')}
   </div>
@@ -2421,13 +2516,16 @@ const goMonth=k=>{const n=S.view==='movimentos'&&S.yr===true?k*12:k;let t=shiftY
 $('#pm').onclick=()=>goMonth(-1);
 $('#nm').onclick=()=>goMonth(1);
 $('#ml').onclick=()=>{const k=TODAY().slice(0,7);if(S.cur!==k||S.yr){S.cur=k;S.yr=false;render()}};
+$('#pemf').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(ready)pemPick(f)});
 $('#file').addEventListener('change',e=>{const t=e.target;if(ready&&t.files&&t.files[0]){importFile(t.files[0]);t.value=''}});
 $('#fab').onclick=()=>{if(ready)txForm()};
 const main=$('#main');
 main.addEventListener('click',e=>{
-  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-re],#ng,#ncat,[data-gom],[data-nsub],[data-gren],#nlogo,#bkf,#bkn,#sbk,#eye,[data-scroll],#xfer,#smallc,[data-ap],#sgoal,#undoimp,#revc,#mvc,#hcust,#fchc,[data-fch],[data-an],[data-spg],[data-at],[data-nw],[data-cm0],[data-cd],[data-iy],[data-ic],[data-lg],[data-fx],[data-xf],#owec,#moretx,[data-sp],[data-nrx],[data-nrr],[data-fac],[data-clr],#mcat,#mfil,[data-swc],[data-swd],#copy,#rest,#logout');if(!b)return;const d=b.dataset;
+  if(!ready)return;const b=e.target.closest('[data-acc],[data-mode],[data-ha],[data-vby],[data-vper],[data-grp],[data-pn],[data-pq],[data-pe],[data-am],[data-ab],[data-ar],[data-ae],#nacc,[data-tx],[data-fc],[data-ga],[data-ge],[data-gs],[data-ce],[data-re],#ng,#ncat,[data-gom],[data-nsub],[data-gren],#nlogo,#bkf,#bkn,#sbk,#eye,[data-scroll],#xfer,#smallc,[data-ap],#sgoal,#undoimp,#revc,#bkc,[data-bk],#mvc,#hcust,#fchc,[data-fch],[data-an],[data-spg],[data-at],[data-nw],[data-cm0],[data-cd],[data-iy],[data-ic],[data-lg],[data-fx],[data-xf],#owec,#moretx,[data-sp],[data-nrx],[data-nrr],[data-fac],[data-clr],#mcat,#mfil,[data-swc],[data-swd],#copy,#rest,#logout');if(!b)return;const d=b.dataset;
   if(b.id==='nlogo'){logoSheet();return}
   if(b.id==='revc'){revSheet();return}
+  if(b.id==='bkc'){openGo('banco');return}
+  if(d.bk){bkAct(d.bk,b);return}
   if(b.id==='mvc'){moveSheet();return}
   if(b.id==='hcust'){homeSheet();return}
   if(b.id==='fchc'){const k=closeDue();if(k)fechoSheet(k);return}
@@ -2453,7 +2551,7 @@ main.addEventListener('click',e=>{
   if(d.gom){S.cur=d.gom;render();return}
   if(b.id==='smallc'){if(!e.target.closest('[data-help]'))smallSheet();return}
   if(d.ap){S.ap=d.ap;render();return}
-  if(d.sp!==undefined){if(d.sp){S.sp=d.sp;history.pushState({sp:d.sp},'');inSh=false;render();if(d.sp==='lig')loadLig();scrollTo(0,0)}else if(history.state&&history.state.sp)history.back();else{S.sp='';render();scrollTo(0,0)}return}
+  if(d.sp!==undefined){if(d.sp){S.sp=d.sp;history.pushState({sp:d.sp},'');inSh=false;render();if(d.sp==='lig')loadLig();if(d.sp==='banco')bkLoad();scrollTo(0,0)}else if(history.state&&history.state.sp)history.back();else{S.sp='';render();scrollTo(0,0)}return}
   if(d.nrx){S.set.notRecurring[d.nrx]=1;delete S.set.recurring[d.nrx];save('settings');render();toast('Retirada das despesas fixas');return}
   if(d.nrr){delete S.set.notRecurring[d.nrr];save('settings');render();return}
   if(b.id==='sgoal'){openSheet(`<div class="ss"><h2>Objetivo de poupança</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note">Que parte das receitas queres poupar todos os meses?</p><label class="f" for="sgv">Objetivo (%)</label><input id="sgv" inputmode="numeric" value="${S.set.saveGoal||20}"><div class="actions"><button class="btn y" id="sgok" type="button">Guardar</button></div>`,el=>{el.querySelector('#sgok').onclick=()=>{const v=Math.round(parseNum(el.querySelector('#sgv').value));if(v>=1&&v<=90){S.set.saveGoal=v;save('settings')}closeSheet();render()}});return}
@@ -2499,6 +2597,7 @@ main.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='fc'){S.fc=t.value;fillList()}
   else if(t.dataset&&t.dataset.cm!==undefined){S.set.cardMap={...(S.set.cardMap||{})};if(t.value)S.set.cardMap[t.dataset.cm]=t.value;else delete S.set.cardMap[t.dataset.cm];save('settings');toast(t.value?`${t.dataset.cm}: conta ${acc(t.value).name}`:'Escolha automática')}
+  else if(t.id==='bkauto'){bkSet({auto:t.checked?1:0});save('settings');bkAt=0}
   else if(t.dataset&&t.dataset.nt){S.set.notif={...(S.set.notif||{}),[t.dataset.nt]:t.checked?1:0};save('settings')}
   else if(t.id==='lockon'){if(t.checked)lockOn().then(()=>toast('Da próxima vez, a app pede para confirmares')).catch(()=>{t.checked=false;toast('Não ficou ativo')});else{try{localStorage.removeItem('fin2.lock')}catch(err){}toast('Bloqueio desligado')}}
   else if(t.id==='hideopen'){try{localStorage.setItem('fin2.hideOpen',t.checked?'1':'0')}catch(err){}}

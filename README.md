@@ -28,3 +28,10 @@ A chave que está no código é pública por natureza. Quem protege os dados sã
 - **Apple Pay e widgets:** Ajustes → Apple Pay e widgets tem o endereço do atalho e as linhas para o Scriptable.
 - **Sem internet:** a app continua a funcionar e envia as alterações quando a ligação voltar.
 - **Cópias:** uma por semana no servidor (Ajustes → Cópia de segurança), mais as que guardares em ficheiro. O plano gratuito do Supabase não faz cópias próprias.
+
+## Ligação direta ao ActivoBank (Enable Banking)
+
+1. Regista uma aplicação em enablebanking.com (Production, modo restrito) com o endereço de regresso `https://<projeto>.supabase.co/functions/v1/financas/banco` e liga lá as tuas contas.
+2. Na app: Ajustes → Ligação ao ActivoBank → escolhe o ficheiro `.pem` → autoriza no banco → revê cada conta uma vez.
+
+A chave fica cifrada em `app_secrets` (`eb:<utilizador>`); a sessão do banco em `fin_bank`, que só a função do servidor lê. Os movimentos lançados chegam a `fin_bank_tx` de 6 em 6 horas (ou ao abrir a app) e a app compara-os com o que já existe, como num extrato: `tx` guarda o movimento a que cada lançamento corresponde, para dois iguais no mesmo dia continuarem a ser dois. O ficheiro `.pem` nunca deve ir para este repositório.

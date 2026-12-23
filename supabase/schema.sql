@@ -118,3 +118,44 @@ create policy "fin_delete" on public.fin_cards for delete to authenticated using
 revoke all on public.fin_cards from anon, authenticated;
 grant select, delete on public.fin_cards to authenticated;
 grant all on public.fin_cards to service_role;
+
+-- Ligação ao banco (Enable Banking). fin_bank: sessão e contas autorizadas, só para a função do servidor.
+create table if not exists public.fin_bank (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  state       text,
+  state_at    timestamptz,
+  session_id  text,
+  valid_until timestamptz,
+  accounts    jsonb not null default '[]'::jsonb,
+  last_sync   timestamptz,
+  last_try    timestamptz,
+  last_error  text
+);
+alter table public.fin_bank enable row level security;   -- sem políticas: a app só vê o que a função devolve
+revoke all on public.fin_bank from anon, authenticated;
+grant all on public.fin_bank to service_role;
+
+-- fin_bank_tx: movimentos lançados pelo banco, à espera de serem juntos aos teus (done = já tratado)
+create table if not exists public.fin_bank_tx (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  num     text not null,
+  ref     text not null,
+  d       date not null,
+  a       numeric(12,2) not null,
+  n       text not null default '',
+  info    jsonb,
+  done    boolean not null default false,
+  tx      text,                                -- movimento da app a que corresponde
+  seen_at timestamptz not null default now(),
+  primary key (user_id, num, ref)
+);
+create index if not exists fin_bank_tx_todo on public.fin_bank_tx (user_id) where not done;
+alter table public.fin_bank_tx enable row level security;
+drop policy if exists "fin_select" on public.fin_bank_tx;
+drop policy if exists "fin_update" on public.fin_bank_tx;
+create policy "fin_select" on public.fin_bank_tx for select to authenticated using ((select auth.uid()) = user_id);
+create policy "fin_update" on public.fin_bank_tx for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+revoke all on public.fin_bank_tx from anon, authenticated;
+grant select on public.fin_bank_tx to authenticated;
+grant update (done, tx) on public.fin_bank_tx to authenticated;
+grant all on public.fin_bank_tx to service_role;
