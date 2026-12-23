@@ -823,13 +823,16 @@ const ALL_IC={...CAT_IC,...ICON_EXTRA};
 const catSvg=c=>ALL_IC[c.icon||c.id]?`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#14161a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ALL_IC[c.icon||c.id]}</svg>`:esc(c.name.slice(0,1));
 // logótipos: Google (domínio, depois www.), depois DuckDuckGo; o "globo" genérico do Google (16 px) conta como falha
 // Logótipos: tenta o ícone do Google para o site, para www. e para o domínio principal (www3.itau.pt → itau.pt).
-// Se nenhum tiver ícone a sério (o Google devolve um globo de 16 px), fica o ícone da categoria.
+// O Google devolve um globo de 16 px quando não há ícone, igual em tamanho a um ícone pequeno verdadeiro. Por isso, no fim,
+// tenta o DuckDuckGo, cujo ícone genérico tem 48 px: aí um de 16 px é mesmo do site. Se falhar, fica o ícone da categoria.
+const ddgUrl=d=>`https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`;
 const favUrl=d=>`https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`;
 const logoCands=d=>{const c=[d];if(!/^www\d*\./.test(d))c.push('www.'+d);const p=d.split('.');
   if(p.length>2){const par=p.slice(1).join('.');if(!/^(com|co|org|net|gov|edu|ac)\.[a-z]{2}$/.test(par)){c.push(par);c.push('www.'+par)}}
   return [...new Set(c)]};
-window.logoFb=(img,ok)=>{if(ok&&img.naturalWidth>16){img.style.visibility='visible';return}
-  const c=logoCands(img.dataset.d),n=(+img.dataset.st||0)+1;if(n>=c.length){img.remove();return}img.dataset.st=n;img.src=favUrl(c[n])};
+window.logoFb=(img,ok)=>{const c=logoCands(img.dataset.d),st=+img.dataset.st||0,w=img.naturalWidth,ddg=st>=c.length;
+  if(ok&&(ddg?w>=16&&w!==48:w>16)){img.style.visibility='visible';return}
+  if(ddg){img.remove();return}const n=st+1;img.dataset.st=n;img.src=n<c.length?favUrl(c[n]):ddgUrl(img.dataset.d)};
 const logoImg=(d,attrs='')=>`<img src="${favUrl(d)}" data-d="${esc(d)}" alt="" loading="lazy" style="visibility:hidden" onload="logoFb(this,1)" onerror="logoFb(this,0)" ${attrs}>`;
 function imgKey(n){const k=ruleKey(n);if(k&&LOGOS_IMG[k])return k;const s=norm(n);for(const key in LOGOS_IMG)if(key.length>2&&s.includes(' '+key))return key;return ''}
 const imgFor=n=>LOGOS_IMG[imgKey(n)]||'';
