@@ -94,7 +94,7 @@ button.row{cursor:pointer}
 .btn.y{background:var(--acc);color:var(--onacc)}.btn.g{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}.card .btn.g,.sheet .btn.g{background:var(--plane);box-shadow:none}
 .btn.d{background:none;color:var(--bad);border:1px solid var(--line)}
 .btn:disabled{opacity:.4;cursor:default}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions .btn{flex:1 1 140px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions.acfix{position:sticky;bottom:calc(-22px - env(safe-area-inset-bottom));z-index:2;background:var(--card);margin:8px -20px calc(-22px - env(safe-area-inset-bottom));padding:12px 20px calc(env(safe-area-inset-bottom) + 22px)}.actions.acfix .btn{flex:1 1 0}.actions .btn{flex:1 1 140px}
 input,select,textarea{font:inherit;font-size:16px;min-height:48px;width:100%;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 textarea{font-size:16px;resize:vertical}
 .bin{width:7.5em;text-align:right;font-variant-numeric:tabular-nums}
@@ -1252,7 +1252,8 @@ function openSheet(html,mount,pane){
   const sh=bg.firstElementChild,h=sh.querySelector('h2');if(h){h.id=h.id||'sht';sh.setAttribute('aria-labelledby',h.id)}else sh.setAttribute('aria-label','Detalhe do movimento');
   if(!inSh){history.pushState({...(history.state||{}),sh:1},'');inSh=true}
   bg.addEventListener('click',e=>{if(e.target===bg||e.target.closest('[data-x]'))askClose()});
-  sh.addEventListener('input',e=>{if(!e.target.matches('[data-lw],[type=file],[type=search]'))bg.dataset.dirty='1'});
+  // só há o que perder nas janelas com botão de guardar; as outras gravam logo cada mudança
+  sh.addEventListener('input',e=>{if(!e.target.matches('[data-lw],[type=file],[type=search]')&&sh.querySelector('.actions .btn.y:not([data-x])'))bg.dataset.dirty='1'});
   sh.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&!e.isComposing&&e.target.matches('input:not([type=checkbox]):not([type=file]):not([type=color]):not([data-lw])')){const b=sh.querySelector('.actions .btn.y');if(b&&!b.disabled){e.preventDefault();b.click()}}
     if(e.key==='Tab'){const l=[...sh.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex="0"]')].filter(x=>!x.disabled&&x.getClientRects().length);if(!l.length)return;const a=l[0],z=l[l.length-1],on=document.activeElement;if(e.shiftKey&&(on===a||on===sh)){e.preventDefault();z.focus()}else if(!e.shiftKey&&on===z){e.preventDefault();a.focus()}}});
@@ -1742,7 +1743,7 @@ function vHome(){
   return `${syncWarn}${hero}${hAvisos()}${bl.join('')}${custom}`;
 }
 function homeSheet(){let on=homeSet().slice();const all=()=>[...on,...Object.keys(HB).filter(k=>!on.includes(k))];
-  openSheet(`<div class="ss"><h2>Personalizar o Início</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note" style="margin:4px 0 10px">Liga o que queres ver e usa as setas para mudar a ordem. O saldo e os avisos ficam sempre em cima.</p><div id="hbl"></div><div class="actions"><button type="button" class="btn g" id="hb0">Repor</button><button type="button" class="btn y" data-x>Pronto</button></div>`,el=>{
+  openSheet(`<div class="ss"><h2>Personalizar o Início</h2><button class="ib" data-x aria-label="Fechar">✕</button></div><p class="note" style="margin:4px 0 10px">Liga o que queres ver e usa as setas para mudar a ordem. Cada mudança fica logo guardada. O saldo e os avisos ficam sempre em cima.</p><div id="hbl"></div><div class="actions acfix"><button type="button" class="btn g" id="hb0">Repor</button><button type="button" class="btn y" data-x>Pronto</button></div>`,el=>{
     const L=el.querySelector('#hbl'),paint=()=>{L.innerHTML=all().map(k=>{const i=on.indexOf(k);return `<div class="hbr"><label class="tgl"><input type="checkbox" data-hb="${k}"${i>=0?' checked':''}><i></i><span>${HB[k]}</span></label>${i>=0?`<button type="button" class="ib" data-hu="${k}" aria-label="Subir ${HB[k]}"${i===0?' disabled':''}><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button type="button" class="ib" data-hd="${k}" aria-label="Descer ${HB[k]}"${i===on.length-1?' disabled':''}><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>`:''}</div>`}).join('')},sv=()=>{S.set.home=on.slice();save('settings');paint();render()};paint();
     el.addEventListener('change',e=>{const k=e.target.dataset.hb;if(!k)return;on=e.target.checked?[...on,k]:on.filter(x=>x!==k);sv()});
     el.addEventListener('click',e=>{const u=e.target.closest('[data-hu],[data-hd]');if(u){const k=u.dataset.hu||u.dataset.hd,i=on.indexOf(k),j=i+(u.dataset.hu?-1:1);if(j<0||j>=on.length)return;[on[i],on[j]]=[on[j],on[i]];sv();return}if(e.target.closest('#hb0')){on=HB0.slice();sv()}})})}
@@ -1926,7 +1927,7 @@ function catFilterSheet(){
     el.addEventListener('click',e=>{const b=e.target.closest('[data-fk]');if(!b)return;S.fc=b.dataset.fk;closeSheet();render()})});
 }
 // guarda a loja só neste movimento; a devolução (ou a compra) do mesmo valor pela mesma empresa fica com a mesma loja. Devolve quantos mudaram
-function shopSet(t,n){const P=procOf(t.n);S.set.shops=S.set.shops||{};S.set.shops[t.id]=n;S.set.shopS=[n,...(S.set.shopS||[]).filter(x=>x!==n)].slice(0,12);let k=1;
+function shopSet(t,n){const P=procOf(t.n);S.set.shops=S.set.shops||{};S.set.shops[t.id]=n;S.set.shopS=[n,...(S.set.shopS||[]).filter(x=>norm(x)!==norm(n))].slice(0,12);let k=1;
   if(P){const o=allTx().filter(x=>x.id!==t.id&&isGen(x)&&procOf(x.n)===P&&Math.abs(x.a+t.a)<.005&&Math.abs(dDiff(x.d,t.d))<=120).sort((a,b)=>Math.abs(dDiff(a.d,t.d))-Math.abs(dDiff(b.d,t.d)))[0];if(o){S.set.shops[o.id]=n;k++}}
   for(const id of [t.id]){const f=findTx(id);if(f&&['outros','outros-r',''].includes(f.t.c)){const g=autoCat(n,Math.sign(f.t.a));if(g)setCat(id,g)}}
   return k}
@@ -1953,7 +1954,7 @@ function renameSheet(t,back){
     Q('#shf').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{pic=await readLogo(f);Q('#she').textContent=''}catch(x){Q('#she').textContent=x.message||'Não consegui usar essa imagem.'}paint()});
     const save1=v=>{const st=S.set,sn={shops:clone(st.shops||{}),aliases:clone(st.aliases||{}),logos:clone(st.logos),shopS:clone(st.shopS||[])},oc=(findTx(t.id)||{t}).t.c,lk=key(),oi=LOGOS_IMG[lk]||'';let n=0;st.aliases=st.aliases||{};
       if(!v){delete st.shops[t.id];if(al&&!own)delete st.aliases[k]}
-      else{if(all){st.aliases[k]=v;delete st.shops[t.id];if(P)st.shopS=[v,...(st.shopS||[]).filter(x=>x!==v)].slice(0,12)}else n=shopSet(t,v);
+      else{if(all){st.aliases[k]=v;delete st.shops[t.id];if(P)st.shopS=[v,...(st.shopS||[]).filter(x=>norm(x)!==norm(v))].slice(0,12)}else n=shopSet(t,v);
         if(lk.length>2){const w=siteOf(W.value);if(touched&&w&&w!==logoFor(src())){st.logos[lk]=w;if(oi&&pic===undefined)setLogoImg(lk,'')}else if(touched&&!W.value.trim())delete st.logos[lk];if(pic)setLogoImg(lk,pic)}}
       save('settings');closeSheet();render();if(back)setTimeout(back,230);
       toast(!v?'Nome do banco reposto':all?'Nome guardado em todos':n>1?`${v}: nesta compra e na devolução`:`${v}: só neste movimento`,()=>{Object.assign(S.set,sn);setCat(t.id,oc);if((LOGOS_IMG[lk]||'')!==oi)setLogoImg(lk,oi);save('settings');render()})};
