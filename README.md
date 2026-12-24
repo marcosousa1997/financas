@@ -25,7 +25,7 @@ A chave que está no código é pública por natureza. Quem protege os dados sã
 ## Dia a dia
 - **Instalar no iPhone:** abre o link no Safari → Partilhar → Adicionar ao ecrã principal.
 - **Password esquecida:** Supabase → Authentication → Users → o teu utilizador.
-- **Apple Pay e widgets:** Ajustes → Apple Pay e widgets tem o endereço do atalho e as linhas para o Scriptable.
+- **Apple Pay e widgets:** Ajustes → Apple Pay e widgets tem o endereço do atalho e as linhas para o Scriptable. Com várias contas, há um endereço para cada uma (`&conta=`) e uma automação para cada cartão, porque a Carteira pode dar o mesmo nome a todos.
 - **Sem internet:** a app continua a funcionar e envia as alterações quando a ligação voltar.
 - **Cópias:** uma por semana no servidor (Ajustes → Cópia de segurança), mais as que guardares em ficheiro. O plano gratuito do Supabase não faz cópias próprias.
 

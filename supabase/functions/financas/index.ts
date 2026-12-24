@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Finanças: função única do servidor (Supabase Edge Function "financas"). Precisa de "Verify JWT" desligado.
 //   POST ?t=<token>  -> regista uma compra do Apple Pay ou um MB WAY: {merchant, amount, card} (JSON, formulário ou parâmetros)
+//                     &conta=<id> diz de que conta é o cartão (os cartões podem ter todos o mesmo nome na Carteira)
 //   GET  ?key        -> chave pública para ativar notificações
 //   POST ?test       -> notificação de teste para quem tem sessão iniciada
 //   POST ?run        -> envia os avisos em atraso que a app deixou marcados e atualiza o banco (chamado pelo cron de hora a hora)
@@ -175,10 +176,11 @@ async function compra(req, token) {
 
   const { data: st } = await sb.from('user_settings').select('data').eq('user_id', ap.user_id).maybeSingle();
   const set = (st && st.data) || {}, accounts = set.accounts || [], cm = set.cardMap || {}, nc = norm(card);
-  // conta: a que escolheste para este cartão em Ajustes; senão, uma conta com o nome dentro do nome do cartão; senão, a pessoal
-  let acc = cm[card] || (accounts.find(a => a.name && a.type === 'corrente' && nc.includes(norm(a.name).trim())) || {}).id || 'pessoal';
+  // conta: a do endereço (cada cartão tem a sua automação); senão, a que escolheste para este cartão em Ajustes; senão, uma conta com o nome dentro do nome do cartão; senão, a pessoal
+  const want = accounts.some(a => a.id === str(p.conta).trim()) ? str(p.conta).trim() : '';
+  let acc = want || cm[card] || (accounts.find(a => a.name && a.type === 'corrente' && nc.includes(norm(a.name).trim())) || {}).id || 'pessoal';
   if (!accounts.some(a => a.id === acc)) acc = 'pessoal';
-  if (card) await sb.from('fin_cards').upsert({ user_id: ap.user_id, name: card, seen_at: new Date().toISOString() });
+  if (card && !want) await sb.from('fin_cards').upsert({ user_id: ap.user_id, name: card, seen_at: new Date().toISOString() });
   const A = accounts.find(a => a.id === acc);
   const cat = mbw ? (catPessoa(merchant, set) || 'outros') : (A && A.budget === false && !A.cash) ? 'transf' : (autoCat(merchant, set) || 'outros');
   if (mbw) merchant = 'MB WAY ' + merchant;
@@ -296,7 +298,7 @@ async function bkSync(uid, psu) {
   const accounts = b.accounts || [], novos = [];
   try {
     for (const a of accounts) {
-      const anc = ((set.accounts || []).find(x => x.number === a.num) || {}).anchor, from = a.ate ? dia(a.ate, -10) : anc && anc.d ? dia(anc.d, -30) : dia(hoje, -30), rows = [];
+      const anc = ((set.accounts || []).find(x => x.number === a.num) || {}).anchor, base = a.ate ? dia(a.ate, -10) : anc && anc.d ? dia(anc.d, -30) : dia(hoje, -30), from = a.desde && a.desde < base ? a.desde : base, rows = [];   // desde: conferir movimentos mais antigos, uma vez, sem os juntar à app
       let ck = '';
       for (let i = 0; i < 30; i++) {
         const r = await eb(k, `/accounts/${a.uid}/transactions?date_from=${from < dia(hoje, -89) ? dia(hoje, -89) : from}${ck ? '&continuation_key=' + encodeURIComponent(ck) : ''}`, { psu });
@@ -309,13 +311,13 @@ async function bkSync(uid, psu) {
         const n = (rem || (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || (t.bank_transaction_code || {}).description || '').replace(/\s+/g, ' ').trim().slice(0, 200);
         if (t.status && t.status !== 'BOOK') { if (/^(PDNG|HOLD)$/.test(t.status)) pend.push({ d, a: val, n }); continue; }   // ainda não lançado: só para mostrar o que está cativo
         let ref = t.entry_reference ? String(t.entry_reference).slice(0, 80) : ''; if (!ref) { const c = d + '|' + val + '|' + n; vis[c] = (vis[c] || 0) + 1; ref = 'h' + await hash(c + '|' + vis[c]); }
-        out.push({ user_id: uid, num: a.num, ref, d, a: val, n, info: { vd: t.value_date || null, td: t.transaction_date || null, tipo: (t.bank_transaction_code || {}).description || (t.bank_transaction_code || {}).code || null, cp: (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || null, sd: (t.balance_after_transaction || {}).amount || null, mcc: t.merchant_category_code || null, er: !!t.entry_reference } });
+        out.push({ user_id: uid, num: a.num, ref, d, a: val, n, done: from < base && d < base, info: { vd: t.value_date || null, td: t.transaction_date || null, tipo: (t.bank_transaction_code || {}).description || (t.bank_transaction_code || {}).code || null, cp: (t[val < 0 ? 'creditor' : 'debtor'] || {}).name || null, sd: (t.balance_after_transaction || {}).amount || null, mcc: t.merchant_category_code || null, er: !!t.entry_reference } });
       }
       const un = [...new Map(out.map(x => [x.ref, x])).values()];
       for (let i = 0; i < un.length; i += 400) { const { data, error } = await sb.from('fin_bank_tx').upsert(un.slice(i, i + 400), { onConflict: 'user_id,num,ref', ignoreDuplicates: true }).select('num,d,a,n'); if (error) throw new Error('fin_bank_tx: ' + error.message); novos.push(...(data || [])); }
       const bl = (await eb(k, `/accounts/${a.uid}/balances`, { psu })).balances || [], x = TIPOS.map(t => bl.find(q => q.balance_type === t)).find(Boolean) || bl[0];
       const cent = q => Math.round(parseFloat(q.balance_amount.amount) * 100) / 100, y = DISP.map(t => bl.find(q => q.balance_type === t)).find(Boolean);
-      if (x) a.bal = { v: cent(x), d: hoje, t: x.balance_type, ...(y ? { av: cent(y) } : {}), at: new Date().toISOString() }; a.pend = pend.slice(0, 60); a.st = rows.reduce((m, t) => (m[t.status || '-'] = (m[t.status || '-'] || 0) + 1, m), {}); a.tipos = bl.map(q => q.balance_type + ':' + q.balance_amount.amount).slice(0, 8);
+      if (x) a.bal = { v: cent(x), d: hoje, t: x.balance_type, ...(y ? { av: cent(y) } : {}), at: new Date().toISOString() }; delete a.desde; a.pend = pend.slice(0, 60); a.st = rows.reduce((m, t) => (m[t.status || '-'] = (m[t.status || '-'] || 0) + 1, m), {}); a.tipos = bl.map(q => q.balance_type + ':' + q.balance_amount.amount).slice(0, 8);
       for (const q of un) if (!a.ate || q.d > a.ate) a.ate = q.d;
     }
     await sb.from('fin_bank').update({ accounts, last_sync: new Date().toISOString(), last_error: null }).eq('user_id', uid);
