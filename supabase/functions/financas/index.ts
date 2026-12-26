@@ -299,9 +299,12 @@ async function bkSync(uid, psu) {
   try {
     for (const a of accounts) {
       const anc = ((set.accounts || []).find(x => x.number === a.num) || {}).anchor, base = a.ate ? dia(a.ate, -10) : anc && anc.d ? dia(anc.d, -30) : dia(hoje, -30), from = a.desde && a.desde < base ? a.desde : base, rows = [];   // desde: conferir movimentos mais antigos, uma vez, sem os juntar à app
-      let ck = '';
+      let ck = '', ate = a.fut === 'nao' ? '' : '&date_to=' + dia(hoje, 7);   // ao fim de semana e nos feriados o banco dá aos movimentos a data do dia útil seguinte: sem isto só vinham nesse dia
+      const pede = () => eb(k, `/accounts/${a.uid}/transactions?date_from=${from < dia(hoje, -89) ? dia(hoje, -89) : from}${ate}${ck ? '&continuation_key=' + encodeURIComponent(ck) : ''}`, { psu });
       for (let i = 0; i < 30; i++) {
-        const r = await eb(k, `/accounts/${a.uid}/transactions?date_from=${from < dia(hoje, -89) ? dia(hoje, -89) : from}${ck ? '&continuation_key=' + encodeURIComponent(ck) : ''}`, { psu });
+        let r;
+        try { r = await pede(); if (ate && !i) a.fut = 'sim'; }
+        catch (e) { if (!ate || i || e.status === 429 || e.code === 'ASPSP_RATE_LIMIT_EXCEEDED' || EXP.test(e.code || '')) throw e; console.warn('banco: date_to', e.code || e.status); ate = ''; r = await pede(); a.fut = 'nao'; }   // só desiste do prazo se o mesmo pedido passar sem ele
         rows.push(...(r.transactions || [])); ck = r.continuation_key || ''; if (!ck) break;
       }
       const vis = {}, out = [], pend = [];
