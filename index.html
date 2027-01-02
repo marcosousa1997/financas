@@ -2606,8 +2606,13 @@ function txSheet(t){
     });
   },true);
 }
+// conta que está a ser vista (filtro dos Movimentos ou conta escolhida no Início): um movimento novo começa nela
+const viewAcc=()=>{const id=S.view==='movimentos'?S.fa:S.view==='inicio'?S.ha:'';return id&&S.set.accounts.some(a=>a.id===id)?id:''};
+// depois de registar, a lista mostra o movimento: muda para o mês e a conta dele e tira os filtros que o escondiam
+function showTx(t){if(S.view!=='movimentos')return;const ym=t.d.slice(0,7);if(S.yr?ym.slice(0,4)!==S.cur.slice(0,4)||ym>S.cur||(S.yr===6&&ym<shiftYm(S.cur,-5)):ym!==S.cur){S.cur=ym;S.yr=false}
+  if(S.fa&&S.fa!==t.acc)S.fa=t.acc;if(S.fc&&S.fc!==t.c)S.fc='';if(S.ft&&(S.ft==='in')!==t.a>0)S.ft='';S.fp=false;S.q=''}
 function txForm(t0,acc0,pre){
-  const ed=!!t0,t=ed?{...t0}:pre?{...pre,id:rid(),src:'manual',d:TODAY()}:{id:rid(),d:acc0||S.cur===TODAY().slice(0,7)?TODAY():S.cur+'-01',a:0,c:'',n:'',src:'manual',acc:acc0||S.lastAcc||'pessoal'};
+  const ed=!!t0,t=ed?{...t0}:pre?{...pre,id:rid(),src:'manual',d:TODAY()}:{id:rid(),d:acc0||S.cur===TODAY().slice(0,7)?TODAY():S.cur+'-01',a:0,c:'',n:'',src:'manual',acc:acc0||viewAcc()||S.lastAcc||'pessoal'};
   let sign=t.a>0?1:-1,c=t.c,picked=ed||!!pre,ac=t.acc||'pessoal',allCats=false,showAll=false;const pz=ed&&!!(procOf(t.n)||(S.set.shops||{})[t.id]),n0=pz?tn(t):t.n;
   if(!ed&&!pre&&!counts(acc(ac)))sign=1;const pr=ed?pairOf(t0):null;
   openSheet(`<div class="ss"><h2>${ed?'Editar movimento':pre?'Duplicar movimento':'Novo movimento'}</h2><button class="ib" data-x aria-label="Fechar">✕</button></div>
@@ -2684,7 +2689,7 @@ function txForm(t0,acc0,pre){
       if(el.querySelector('#frec').dataset.touched){const rk2=mkey(lg),on=el.querySelector('#frec').checked,auto=recurring().find(r=>r.key===rk2&&r.auto);
        if(rk2.length>2&&nt.a<0){const ev=+el.querySelector('#fre').value;if(on&&((!auto&&!S.set.recurring[rk2])||((S.set.recurring[rk2]||{}).ev||1)!==ev)){S.set.recurring[rk2]={n:lg,amount:-nt.a,days:[+nt.d.slice(8)],acc:nt.acc,c:nt.c,...(ev>1?{ev,m:nt.d.slice(0,7)}:{})};delete S.set.notRecurring[rk2];save('settings')}
         else if(!on&&(S.set.recurring[rk2]||auto)){delete S.set.recurring[rk2];if(auto)S.set.notRecurring[rk2]=1;save('settings')}}}
-      putTx(nt);if(ed&&nt.a<0&&nt.c!==oldC&&atmOf(nt)&&(nt.c==='transf')!==atmIn(nt))atmSet(nt.id,nt.c==='transf',nt.c);closeSheet();render();if(!ed||!askRule(nt,oldC))toast(ed?'Movimento atualizado':'Registado: '+eur(nt.a));
+      putTx(nt);if(ed&&nt.a<0&&nt.c!==oldC&&atmOf(nt)&&(nt.c==='transf')!==atmIn(nt))atmSet(nt.id,nt.c==='transf',nt.c);if(!ed)showTx(nt);closeSheet();render();if(!ed||!askRule(nt,oldC))toast(ed?'Movimento atualizado':'Registado: '+eur(nt.a)+' · '+acc(nt.acc).name+' · '+fmtD(nt.d));
     };
     const dup=el.querySelector('#fdup');
     if(dup)dup.onclick=()=>txForm(null,null,{...t0,n:tn(t0)});
